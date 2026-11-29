@@ -25,7 +25,7 @@ Aplikasi web sederhana untuk toko sembako yang membantu mencatat **barang masuk*
 ### 3.1 Masuk ke Aplikasi
 1. Kasir membuka aplikasi lewat browser.
 2. Pengguna masuk (login) dengan **username dan password** akun masing-masing. Akun tidak bisa didaftarkan sendiri, hanya dibuat oleh admin.
-3. Kasir diarahkan ke halaman utama berisi tiga menu: **Barang Masuk**, **Kasir**, **Utang**. Admin melihat dua menu tambahan: **Akun Kasir** dan **Pengaturan**.
+3. Kasir diarahkan ke halaman utama berisi menu: **Kasir**, **Barang Masuk**, **Data Barang**, dan **Utang**. Admin melihat menu tambahan: **Laporan**, **Akun Kasir**, dan **Pengaturan**.
 
 ### 3.2 Mencatat Barang Masuk
 1. Kasir memilih menu **Barang Masuk**.
@@ -63,6 +63,13 @@ Akun admin pertama dibuat lewat *seed*. Kasir **tidak bisa** mengganti password 
 2. Admin mengubah **nama aplikasi** (nilai awal: Kasiar).
 3. Admin mengubah **batas jumlah akun kasir** (nilai awal: 1).
 4. Admin menekan **Simpan**. Perubahan langsung berlaku.
+
+### 3.7 Admin Melihat Laporan Harian dan Bulanan
+1. Admin memilih menu **Laporan**.
+2. Admin memilih jenis periode: **Harian** (pilih tanggal, bawaan hari ini menurut waktu **WITA**) atau **Bulanan** (pilih bulan, bawaan bulan ini menurut waktu **WITA**).
+3. Aplikasi menampilkan kartu ringkasan penjualan dan utang. Khusus pada **Laporan Bulanan**, tampil juga **grafik penjualan per hari** dalam bulan tersebut.
+4. Di bagian bawah, admin dapat memilih tab rincian: **Barang Terlaris**, **Barang Masuk**, atau **Stok Saat Ini** (dengan pencarian nama barang dan pembagian halaman).
+5. Halaman laporan bersifat **hanya-baca** (tidak mengubah data transaksi, barang, maupun utang).
 
 ## 4. Fitur
 
@@ -114,12 +121,21 @@ AI Builder diminta mengerjakan **hanya** fitur di bagian ini terlebih dahulu.
 - Mengubah batas jumlah akun kasir (nilai awal: 1).
 - Kasir tidak memiliki menu ini.
 
+**H. Laporan Harian dan Bulanan (khusus admin)**
+- Tersedia dua jenis periode menurut zona waktu toko **WITA (UTC+8)**: **Harian** (pilih tanggal, bawaan hari ini) dan **Bulanan** (pilih bulan, bawaan bulan ini).
+- **Ringkasan Penjualan:** total penjualan, jumlah transaksi, serta rincian penjualan **Lunas** dan **Utang**. Tanpa perhitungan laba karena harga beli tidak dicatat.
+- **Ringkasan Utang:** total pembayaran utang yang diterima pada periode terpilih, dan total sisa utang saat ini (kondisi terkini).
+- **Grafik (khusus Laporan Bulanan):** grafik batang penjualan per hari dalam bulan terpilih memakai *TanStack Charts* dengan warna mengikuti tema terang/gelap. Laporan harian tidak menampilkan grafik.
+- **Tabel Rincian:** barang terlaris pada periode terpilih, barang masuk pada periode terpilih (jumlah tanpa nilai rupiah), dan stok saat ini per barang.
+- Bersifat **hanya-baca** dan **tanpa ekspor/cetak** (PDF/Excel) di versi ini. Kasir tidak memiliki menu maupun akses ke halaman dan data laporan.
+
 ### 4.2 Fitur Masa Depan (JANGAN Dikerjakan Sekarang)
 
 - Cetak atau kirim struk penjualan.
 - Pengingat penagihan utang lewat WhatsApp.
 - Peringatan otomatis saat stok hampir habis.
-- Laporan harian atau bulanan (penjualan, laba, stok), termasuk grafik.
+- Pencatatan harga beli dan perhitungan laba/keuntungan.
+- Ekspor atau cetak laporan (PDF / Excel).
 - Pengaturan hak akses yang lebih rinci selain pembagian admin dan kasir.
 - Pindai barcode.
 - Pencatatan data pemasok (supplier).
@@ -145,11 +161,22 @@ Aplikasi menyimpan data dalam beberapa tabel (tabel adalah lembar data seperti E
 - Total transaksi = jumlah dari (harga barang × jumlah) untuk semua barang di transaksi.
 - Sisa utang pembeli = total transaksi berstatus Utang dikurangi total pembayaran utang pembeli tersebut.
 - Jika sisa utang mencapai nol, tampilkan status **Lunas**.
+- **Aturan perhitungan laporan (zona waktu toko: WITA / UTC+8):**
+  - Batas hari dimulai pukul `00:00:00 WITA` sampai sebelum `00:00:00 WITA` hari berikutnya. Batas bulan dimulai tanggal 1 pukul `00:00:00 WITA` sampai sebelum tanggal 1 bulan berikutnya pukul `00:00:00 WITA`.
+  - **Total Penjualan** = jumlah total semua transaksi (`sales`) pada periode terpilih, baik Lunas maupun Utang.
+  - **Jumlah Transaksi** = banyaknya transaksi (`sales`) pada periode terpilih.
+  - **Penjualan Lunas / Utang** = jumlah total (dan jumlah transaksi) masing-masing untuk status `lunas` dan `utang` pada periode terpilih.
+  - **Pembayaran Utang Diterima** = jumlah nominal (`amount`) semua catatan pembayaran utang (`debt_payments`) pada periode terpilih.
+  - **Total Sisa Utang Saat Ini** = jumlah seluruh transaksi berstatus Utang sepanjang waktu dikurangi jumlah seluruh pembayaran utang sepanjang waktu (kondisi terkini saat laporan dibuka).
+  - **Barang Terlaris** = jumlah kuantitas (`quantity`) dan nilai penjualan (`quantity × harga saat transaksi`) per barang dari `sale_items` pada periode terpilih, diurutkan dari jumlah terjual terbanyak.
+  - **Barang Masuk** = jumlah kuantitas (`quantity`) per barang dari `stock_entries` pada periode terpilih (tanpa nilai rupiah).
+  - **Stok Saat Ini** = jumlah stok terkini (`products.stock`) per barang.
+  - **Grafik Bulanan** = total penjualan per hari (tanggal 1 s.d. akhir bulan menurut WITA); hari tanpa transaksi bernilai Rp0.
 
 **Aturan validasi (pengecekan input)**
 - Jumlah barang tidak boleh nol atau negatif.
 - Jika jumlah yang dijual melebihi stok yang tersedia (termasuk saat stok nol), tampilkan **peringatan** dalam bentuk modal konfirmasi kepada kasir (berisi nama barang dan stok yang tersedia), dan **blokir** penjualannya (tidak boleh dilanjutkan).
-- Hanya admin yang boleh membuat, mengubah, dan menonaktifkan akun kasir.
+- Hanya admin yang boleh membuat, mengubah, dan menonaktifkan akun kasir, mengubah pengaturan, serta mengakses laporan.
 - Akun yang nonaktif tidak bisa login.
 - Akun kasir baru tidak bisa dibuat, dan akun nonaktif tidak bisa diaktifkan kembali, jika jumlah kasir aktif sudah mencapai batas.
 - Username tidak boleh kembar.
@@ -186,7 +213,7 @@ Tech-stack ini ditetapkan oleh Project Owner dan **menggantikan** rekomendasi aw
 | Formulir | TanStack React Form + Valibot | Mengelola isian form. Valibot memeriksa apakah isian valid (misalnya jumlah tidak boleh negatif). |
 | Tabel | TanStack React Table | Menampilkan data dalam tabel (daftar barang, riwayat, utang). |
 | Pengambilan data | TanStack React Query | Mengambil dan menyimpan data ke server, serta menyimpan hasilnya sementara (cache) agar tampilan cepat. |
-| Grafik | [TanStack Charts](https://tanstack.com/charts/latest/docs/overview) | Pembuat grafik. Tidak dipakai di MVP, disiapkan untuk laporan di masa depan. |
+| Grafik | [TanStack Charts](https://tanstack.com/charts/latest/docs/overview) | Pembuat grafik. Dipakai untuk menampilkan grafik penjualan per hari pada laporan bulanan. |
 | Tampilan | Tailwind CSS + daisyUI | Pengatur gaya tampilan dan kumpulan komponen siap pakai (tombol, modal, dll). |
 | Ikon | lucide-react | Kumpulan ikon untuk tombol dan menu. |
 | Login | Better Auth | Mengurus akun dan proses masuk dengan username dan password (autentikasi), serta peran admin dan kasir. |
@@ -198,7 +225,7 @@ Tech-stack ini ditetapkan oleh Project Owner dan **menggantikan** rekomendasi aw
 **Hal yang perlu diperhatikan:**
 
 - **Redact**: sesuai situs resminya, Redact mendukung TanStack Start. Redact masih versi 0 dan bekerja tanpa pembagian waktu render (time slicing) seperti React biasa. AI Builder diminta mengikuti panduan setup Redact untuk TanStack Start dan memberi tahu Project Owner jika ada pustaka yang tidak cocok.
-- **Charts**: TanStack Charts sudah memiliki API stabil sejak versi 1.0. Dipakai hanya jika fitur laporan dikerjakan.
+- **Charts**: TanStack Charts sudah memiliki API stabil sejak versi 1.0. Dipakai pada halaman Laporan Bulanan untuk grafik penjualan per hari.
 - **Supabase** dipakai hanya sebagai tempat database PostgreSQL. Login tetap memakai Better Auth, bukan fitur login bawaan Supabase. Batasan paket gratisnya (misalnya kuota dan kebijakan proyek yang lama tidak aktif) perlu dicek di situs resmi Supabase.
 - **Vercel**: ketentuan paket gratis Vercel, termasuk apakah boleh dipakai untuk usaha (komersial), perlu dicek di situs resmi Vercel sebelum aplikasi dipakai di toko.
 

@@ -14,6 +14,7 @@ import { Route as AkunKasirRouteImport } from './routes/akun-kasir'
 import { Route as BarangRouteImport } from './routes/barang'
 import { Route as BarangMasukRouteImport } from './routes/barang-masuk'
 import { Route as KasirRouteImport } from './routes/kasir'
+import { Route as LaporanRouteImport } from './routes/laporan'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as PengaturanRouteImport } from './routes/pengaturan'
 import { Route as UjiKomponenRouteImport } from './routes/uji-komponen'
@@ -43,6 +44,11 @@ const BarangMasukRoute = BarangMasukRouteImport.update({
 const KasirRoute = KasirRouteImport.update({
   id: '/kasir',
   path: '/kasir',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LaporanRoute = LaporanRouteImport.update({
+  id: '/laporan',
+  path: '/laporan',
   getParentRoute: () => rootRouteImport,
 } as any)
 const LoginRoute = LoginRouteImport.update({
@@ -77,6 +83,7 @@ export interface FileRoutesByFullPath {
   '/barang': typeof BarangRoute
   '/barang-masuk': typeof BarangMasukRoute
   '/kasir': typeof KasirRoute
+  '/laporan': typeof LaporanRoute
   '/login': typeof LoginRoute
   '/pengaturan': typeof PengaturanRoute
   '/uji-komponen': typeof UjiKomponenRoute
@@ -89,6 +96,7 @@ export interface FileRoutesByTo {
   '/barang': typeof BarangRoute
   '/barang-masuk': typeof BarangMasukRoute
   '/kasir': typeof KasirRoute
+  '/laporan': typeof LaporanRoute
   '/login': typeof LoginRoute
   '/pengaturan': typeof PengaturanRoute
   '/uji-komponen': typeof UjiKomponenRoute
@@ -102,6 +110,7 @@ export interface FileRoutesById {
   '/barang': typeof BarangRoute
   '/barang-masuk': typeof BarangMasukRoute
   '/kasir': typeof KasirRoute
+  '/laporan': typeof LaporanRoute
   '/login': typeof LoginRoute
   '/pengaturan': typeof PengaturanRoute
   '/uji-komponen': typeof UjiKomponenRoute
@@ -116,6 +125,7 @@ export interface FileRouteTypes {
     | '/barang'
     | '/barang-masuk'
     | '/kasir'
+    | '/laporan'
     | '/login'
     | '/pengaturan'
     | '/uji-komponen'
@@ -128,6 +138,7 @@ export interface FileRouteTypes {
     | '/barang'
     | '/barang-masuk'
     | '/kasir'
+    | '/laporan'
     | '/login'
     | '/pengaturan'
     | '/uji-komponen'
@@ -140,6 +151,7 @@ export interface FileRouteTypes {
     | '/barang'
     | '/barang-masuk'
     | '/kasir'
+    | '/laporan'
     | '/login'
     | '/pengaturan'
     | '/uji-komponen'
@@ -153,6 +165,7 @@ export interface RootRouteChildren {
   BarangRoute: typeof BarangRoute
   BarangMasukRoute: typeof BarangMasukRoute
   KasirRoute: typeof KasirRoute
+  LaporanRoute: typeof LaporanRoute
   LoginRoute: typeof LoginRoute
   PengaturanRoute: typeof PengaturanRoute
   UjiKomponenRoute: typeof UjiKomponenRoute
@@ -195,6 +208,13 @@ declare module '@tanstack/react-router' {
       path: '/kasir'
       fullPath: '/kasir'
       preLoaderRoute: typeof KasirRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/laporan': {
+      id: '/laporan'
+      path: '/laporan'
+      fullPath: '/laporan'
+      preLoaderRoute: typeof LaporanRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/login': {
@@ -241,6 +261,7 @@ const rootRouteChildren: RootRouteChildren = {
   BarangRoute: BarangRoute,
   BarangMasukRoute: BarangMasukRoute,
   KasirRoute: KasirRoute,
+  LaporanRoute: LaporanRoute,
   LoginRoute: LoginRoute,
   PengaturanRoute: PengaturanRoute,
   UjiKomponenRoute: UjiKomponenRoute,

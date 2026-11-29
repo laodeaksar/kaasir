@@ -1,5 +1,6 @@
 import { Link, createFileRoute } from '@tanstack/react-router'
 import {
+  BarChart3,
   FlaskConical,
   Package,
   PackagePlus,
@@ -148,8 +149,14 @@ function HomePage() {
           <h2 className="text-sm font-semibold text-base-content/70">
             Menu Admin
           </h2>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             {[
+              {
+                title: 'Laporan',
+                desc: 'Lihat ringkasan penjualan harian & bulanan, grafik, utang, barang masuk, dan stok.',
+                to: '/laporan' as const,
+                icon: BarChart3,
+              },
               {
                 title: 'Akun Kasir',
                 desc: 'Buat, ubah, nonaktifkan, dan aktifkan kembali akun kasir.',

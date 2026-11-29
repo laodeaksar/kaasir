@@ -27,7 +27,7 @@ Seluruh aplikasi di-host di Vercel (paket gratis).
 | Form dan validasi | TanStack React Form + Valibot |
 | Tabel | TanStack React Table |
 | Data fetching | TanStack React Query |
-| Grafik (bukan MVP) | TanStack Charts |
+| Grafik (laporan bulanan) | TanStack Charts |
 | Styling | Tailwind CSS + daisyUI |
 | Ikon | lucide-react |
 | Autentikasi | Better Auth |
@@ -54,6 +54,7 @@ src/
     sales.ts              # transaksi kasir
     customers.ts          # pembeli
     debts.ts              # utang dan pembayaran utang
+    reports.ts            # laporan harian & bulanan (hanya admin, hanya-baca)
     users.ts              # akun kasir (hanya admin)
     settings.ts           # pengaturan aplikasi (hanya admin yang mengubah)
   components/
@@ -112,6 +113,9 @@ Aturan berikut harus ditegakkan di Hono API (bukan hanya di form):
 - Akun nonaktif ditolak saat login (sesi yang sedang aktif juga dicabut). Akun tidak dihapus agar riwayat transaksi tetap utuh.
 - Batas jumlah kasir hanya menghitung akun kasir **aktif**. Pembuatan akun kasir baru dan pengaktifan kembali akun nonaktif ditolak jika batas sudah tercapai. [Perilaku saat batas diturunkan di bawah jumlah akun aktif yang ada: belum ditentukan. Agent wajib bertanya kepada Project Owner saat mengerjakan bagian ini]
 - Hanya admin yang boleh mengubah pengaturan (nama aplikasi dan batas jumlah kasir).
+- Hanya admin yang boleh mengakses endpoint laporan (`/api/reports/*`), diperiksa di server (`requireAuth` + `requireAdmin`).
+- Semua angka laporan (penjualan, transaksi Lunas/Utang, pembayaran utang, sisa utang saat ini, grafik harian bulanan, barang terlaris, barang masuk, dan stok saat ini) dihitung langsung di server (Hono + Drizzle) dengan kueri agregasi dari tabel yang sudah ada (`sales`, `sale_items`, `debt_payments`, `stock_entries`, `products`) tanpa migrasi tabel baru. Halaman laporan bersifat hanya-baca dan tidak pernah mengubah data.
+- Batas hari dan bulan laporan mengikuti zona waktu toko **WITA (`Asia/Makassar`, UTC+8)**: harian `00:00:00+08:00` s.d. sebelum `00:00:00+08:00` hari berikutnya; bulanan tanggal 1 `00:00:00+08:00` s.d. sebelum tanggal 1 bulan berikutnya `00:00:00+08:00`.
 - Password baru atau yang diubah (akun kasir dan seed) ditolak jika tingkatnya Lemah. Pemeriksaan diulang di server.
 - Pembayaran utang tidak boleh melebihi sisa utang.
 - Transaksi berstatus utang wajib punya pembeli.
@@ -141,8 +145,9 @@ Aturan berikut harus ditegakkan di Hono API (bukan hanya di form):
 | page-header | Judul halaman yang seragam. |
 | header-button | Tombol aksi utama halaman di dalam page-header (misalnya Tambah Barang, Catat Barang Masuk, Tambah Kasir, Simpan di Pengaturan). |
 | Dark mode | Didukung lewat daisyUI, dengan toggle ringkas di navbar dan di sidebar. |
-| Layout | Responsive (HP dan komputer). Navbar di atas dan sidebar untuk navigasi. Menu Akun Kasir dan Pengaturan hanya tampil untuk admin. |
+| Layout | Responsive (HP dan komputer). Navbar di atas dan sidebar untuk navigasi. Menu Laporan, Akun Kasir, dan Pengaturan hanya tampil untuk admin. |
 | Peringatan stok | Ditampilkan di halaman Kasir saat jumlah melebihi stok, memakai modal konfirmasi (di tengah layar) berisi nama barang dan stok yang tersedia. Karena penjualan diblokir, hanya ada tombol untuk menutup. |
+| Grafik laporan bulanan | Komponen grafik batang penjualan harian menggunakan TanStack Charts (`@tanstack/charts`). Warna memakai token tema daisyUI (`--color-primary`, `--color-base-content`, `--color-base-300`, `--color-base-100`) agar otomatis mengikuti mode terang dan gelap serta tetap terbaca di HP. |
 | Empty-state | Komponen reusable untuk daftar atau tabel kosong: ikon (lucide-react), judul, penjelasan singkat, dan tombol langkah berikutnya bila ada. |
 | Loading-state | Skeleton (komponen skeleton daisyUI) untuk tabel, daftar, dan form saat data dimuat, dipicu oleh status pending React Query. |
 
@@ -282,6 +287,7 @@ Satu komponen `DataTable` (organism) dipakai oleh **semua halaman daftar**. Diba
 | Riwayat Barang Masuk | `q` (nama barang), `halaman` |
 | Riwayat Transaksi | `halaman` |
 | Utang | `q` (nama pembeli), `halaman`, `status` (belum lunas sebagai bawaan, atau semua), `pembeli` (pembeli yang sedang dibuka) |
+| Laporan | `jenis` (`harian` bawaan, atau `bulanan`), `tanggal` (`YYYY-MM-DD`, bawaan hari ini WITA), `bulan` (`YYYY-MM`, bawaan bulan ini WITA), `rincian` (`terlaris` bawaan, `barang_masuk`, atau `stok`), `q` (cari nama barang), `halaman` |
 
 Filter lain hanya ditambah jika diminta Project Owner.
 
@@ -301,7 +307,7 @@ Nama variabel pasti mengikuti dokumentasi Drizzle dan Better Auth. Rahasia tidak
 
 ## 11. Di Luar Cakupan MVP
 
-Cetak struk, pengingat WhatsApp, peringatan stok menipis, laporan dan grafik (TanStack Charts), hak akses lebih rinci selain admin dan kasir, barcode, data pemasok. Lihat PRD bagian 4.2.
+Cetak struk, pengingat WhatsApp, peringatan stok menipis, pencatatan harga beli dan perhitungan laba, ekspor/cetak laporan (PDF/Excel), hak akses lebih rinci selain admin dan kasir, barcode, data pemasok. Lihat PRD bagian 4.2.
 
 ## 12. Pertanyaan Terbuka
 

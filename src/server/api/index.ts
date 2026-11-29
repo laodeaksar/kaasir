@@ -17,6 +17,7 @@ import type { ApiEnv } from './middleware'
 import { customersApi } from './customers'
 import { debtsApi } from './debts'
 import { productsApi } from './products'
+import { reportsApi } from './reports'
 import { salesApi } from './sales'
 import { settingsApi } from './settings'
 import { stockEntriesApi } from './stock-entries'
@@ -273,9 +274,10 @@ apiApp.route('/customers', customersApi)
 apiApp.route('/sales', salesApi)
 apiApp.route('/debts', debtsApi)
 
-// Endpoint khusus admin: manajemen akun kasir dan pengaturan aplikasi
+// Endpoint khusus admin: manajemen akun kasir, pengaturan aplikasi, dan laporan
 apiApp.route('/users', usersApi)
 apiApp.route('/settings', settingsApi)
+apiApp.route('/reports', reportsApi)
 
 apiApp.notFound((c) => {
   return c.json({ message: 'Endpoint API tidak ditemukan.' }, 404)

@@ -1,0 +1,432 @@
+import { asc, count, ilike, sql } from 'drizzle-orm'
+import { Hono } from 'hono'
+import * as v from 'valibot'
+import {
+  STORE_TIMEZONE,
+  STORE_TIMEZONE_LABEL,
+  formatWitaDateLabel,
+  formatWitaMonthLabel,
+  getWitaDayRange,
+  getWitaMonthRange,
+} from '@/lib/wita'
+import { getDb, isDatabaseConfigured } from '@/server/db'
+import * as schema from '@/server/db/schema'
+import { reportPeriodSchema, reportsSearchSchema } from '@/validators/reports'
+import { DEFAULT_PAGE_SIZE } from '@/validators/search'
+import { requireAdmin, requireAuth } from './middleware'
+import type { ApiEnv } from './middleware'
+
+function escapeIlikePattern(value: string): string {
+  return value.replace(/[\\%_]/g, (ch) => `\\${ch}`)
+}
+
+function toIsoStringOrNull(value: Date | string | null | undefined): string | null {
+  if (!value) {
+    return null
+  }
+  const date = value instanceof Date ? value : new Date(value)
+  return Number.isNaN(date.getTime()) ? null : date.toISOString()
+}
+
+export const reportsApi = new Hono<ApiEnv>()
+
+// Seluruh endpoint laporan khusus ADMIN dan bersifat hanya-baca (GET)
+reportsApi.use('*', requireAuth, requireAdmin)
+
+// Ringkasan angka laporan harian atau bulanan (+ grafik per hari khusus bulanan)
+reportsApi.get('/summary', async (c) => {
+  if (!isDatabaseConfigured()) {
+    return c.json({ message: 'Database belum dikonfigurasi.' }, 503)
+  }
+
+  const period = v.parse(reportPeriodSchema, {
+    jenis: c.req.query('jenis'),
+    tanggal: c.req.query('tanggal'),
+    bulan: c.req.query('bulan'),
+  })
+
+  const range =
+    period.jenis === 'bulanan'
+      ? getWitaMonthRange(period.bulan)
+      : getWitaDayRange(period.tanggal)
+
+  const db = getDb()
+
+  const [salesAggResult, paymentsAggResult, currentDebtResult, stockInAggResult, dailySeriesResult] =
+    await Promise.all([
+      // 1. Ringkasan penjualan pada periode terpilih (WITA)
+      db.execute(sql`
+        SELECT
+          COALESCE(SUM(s.total), 0)::bigint AS total_sales,
+          COUNT(*)::int AS transaction_count,
+          COALESCE(SUM(s.total) FILTER (WHERE s.payment_status = 'lunas'), 0)::bigint AS paid_total,
+          COUNT(*) FILTER (WHERE s.payment_status = 'lunas')::int AS paid_count,
+          COALESCE(SUM(s.total) FILTER (WHERE s.payment_status = 'utang'), 0)::bigint AS debt_total,
+          COUNT(*) FILTER (WHERE s.payment_status = 'utang')::int AS debt_count
+        FROM sales s
+        WHERE s.sale_date >= ${range.start}
+          AND s.sale_date < ${range.endExclusive}
+      `),
+
+      // 2. Pembayaran utang yang diterima pada periode terpilih (WITA)
+      db.execute(sql`
+        SELECT
+          COALESCE(SUM(dp.amount), 0)::bigint AS payments_received,
+          COUNT(*)::int AS payments_count
+        FROM debt_payments dp
+        WHERE dp.payment_date >= ${range.start}
+          AND dp.payment_date < ${range.endExclusive}
+      `),
+
+      // 3. Total sisa utang saat ini (sepanjang waktu, dihitung dari catatan)
+      db.execute(sql`
+        WITH debt_sales AS (
+          SELECT
+            s.customer_id,
+            COALESCE(SUM(s.total), 0)::bigint AS total_debt
+          FROM sales s
+          WHERE s.payment_status = 'utang' AND s.customer_id IS NOT NULL
+          GROUP BY s.customer_id
+        ),
+        payments AS (
+          SELECT
+            dp.customer_id,
+            COALESCE(SUM(dp.amount), 0)::bigint AS total_paid
+          FROM debt_payments dp
+          GROUP BY dp.customer_id
+        ),
+        remaining AS (
+          SELECT
+            GREATEST(ds.total_debt - COALESCE(p.total_paid, 0), 0)::bigint AS remaining_debt
+          FROM debt_sales ds
+          LEFT JOIN payments p ON p.customer_id = ds.customer_id
+        )
+        SELECT
+          COUNT(*) FILTER (WHERE remaining_debt > 0)::int AS unpaid_customers_count,
+          COALESCE(SUM(remaining_debt), 0)::bigint AS current_remaining_debt
+        FROM remaining
+      `),
+
+      // 4. Ringkasan barang masuk pada periode terpilih (tanpa nilai rupiah)
+      db.execute(sql`
+        SELECT
+          COUNT(*)::int AS entry_count,
+          COUNT(DISTINCT se.product_id)::int AS unique_products_count
+        FROM stock_entries se
+        WHERE se.entry_date >= ${range.entryDateStart}
+          AND se.entry_date <= ${range.entryDateEnd}
+      `),
+
+      // 5. Grafik penjualan per hari (HANYA untuk laporan bulanan, dikelompokkan dalam zona waktu WITA)
+      period.jenis === 'bulanan'
+        ? db.execute(sql`
+            SELECT
+              TO_CHAR(s.sale_date AT TIME ZONE 'Asia/Makassar', 'YYYY-MM-DD') AS day_key,
+              COALESCE(SUM(s.total), 0)::bigint AS total_sales,
+              COUNT(*)::int AS transaction_count
+            FROM sales s
+            WHERE s.sale_date >= ${range.start}
+              AND s.sale_date < ${range.endExclusive}
+            GROUP BY day_key
+            ORDER BY day_key ASC
+          `)
+        : Promise.resolve([]),
+    ])
+
+  const salesRow = (
+    salesAggResult as unknown as ReadonlyArray<{
+      total_sales: string | number
+      transaction_count: string | number
+      paid_total: string | number
+      paid_count: string | number
+      debt_total: string | number
+      debt_count: string | number
+    }>
+  )[0]
+
+  const paymentRow = (
+    paymentsAggResult as unknown as ReadonlyArray<{
+      payments_received: string | number
+      payments_count: string | number
+    }>
+  )[0]
+
+  const currentDebtRow = (
+    currentDebtResult as unknown as ReadonlyArray<{
+      unpaid_customers_count: string | number
+      current_remaining_debt: string | number
+    }>
+  )[0]
+
+  const stockInRow = (
+    stockInAggResult as unknown as ReadonlyArray<{
+      entry_count: string | number
+      unique_products_count: string | number
+    }>
+  )[0]
+
+  let dailySalesSeries: Array<{
+    dateKey: string
+    dayNumber: number
+    totalSales: number
+    transactionCount: number
+  }> = []
+
+  if (period.jenis === 'bulanan') {
+    const rawDaily = dailySeriesResult as unknown as ReadonlyArray<{
+      day_key: string
+      total_sales: string | number
+      transaction_count: string | number
+    }>
+    const dailyMap = new Map(
+      rawDaily.map((item) => [
+        item.day_key,
+        {
+          totalSales: Number(item.total_sales),
+          transactionCount: Number(item.transaction_count),
+        },
+      ]),
+    )
+
+    dailySalesSeries = range.allDateKeys.map((dateKey, index) => {
+      const existing = dailyMap.get(dateKey)
+      return {
+        dateKey,
+        dayNumber: index + 1,
+        totalSales: existing?.totalSales ?? 0,
+        transactionCount: existing?.transactionCount ?? 0,
+      }
+    })
+  }
+
+  return c.json({
+    data: {
+      period: {
+        jenis: period.jenis,
+        tanggal: period.tanggal,
+        bulan: period.bulan,
+        label:
+          period.jenis === 'bulanan'
+            ? formatWitaMonthLabel(period.bulan)
+            : formatWitaDateLabel(period.tanggal),
+        timezone: STORE_TIMEZONE,
+        timezoneLabel: STORE_TIMEZONE_LABEL,
+        startIso: range.start.toISOString(),
+        endExclusiveIso: range.endExclusive.toISOString(),
+      },
+      sales: {
+        totalSales: Number(salesRow?.total_sales ?? 0),
+        transactionCount: Number(salesRow?.transaction_count ?? 0),
+        paidTotal: Number(salesRow?.paid_total ?? 0),
+        paidCount: Number(salesRow?.paid_count ?? 0),
+        debtTotal: Number(salesRow?.debt_total ?? 0),
+        debtCount: Number(salesRow?.debt_count ?? 0),
+      },
+      debts: {
+        paymentsReceived: Number(paymentRow?.payments_received ?? 0),
+        paymentsCount: Number(paymentRow?.payments_count ?? 0),
+        currentRemainingDebt: Number(currentDebtRow?.current_remaining_debt ?? 0),
+        unpaidCustomersCount: Number(
+          currentDebtRow?.unpaid_customers_count ?? 0,
+        ),
+      },
+      stockIn: {
+        entryCount: Number(stockInRow?.entry_count ?? 0),
+        uniqueProductsCount: Number(stockInRow?.unique_products_count ?? 0),
+      },
+      dailySalesSeries,
+    },
+  })
+})
+
+// Rincian laporan untuk DataTable reusable (terlaris | barang_masuk | stok), server-side search & pagination
+reportsApi.get('/details', async (c) => {
+  if (!isDatabaseConfigured()) {
+    return c.json({ message: 'Database belum dikonfigurasi.' }, 503)
+  }
+
+  const query = v.parse(reportsSearchSchema, {
+    jenis: c.req.query('jenis'),
+    tanggal: c.req.query('tanggal'),
+    bulan: c.req.query('bulan'),
+    rincian: c.req.query('rincian'),
+    q: c.req.query('q'),
+    halaman: c.req.query('halaman'),
+  })
+
+  const range =
+    query.jenis === 'bulanan'
+      ? getWitaMonthRange(query.bulan)
+      : getWitaDayRange(query.tanggal)
+
+  const db = getDb()
+  const offset = (query.halaman - 1) * DEFAULT_PAGE_SIZE
+  const searchPattern = query.q ? `%${escapeIlikePattern(query.q)}%` : null
+
+  if (query.rincian === 'terlaris') {
+    const searchSql = searchPattern
+      ? sql`AND p.name ILIKE ${searchPattern} ESCAPE '\\'`
+      : sql``
+
+    const [rowsResult, countResult] = await Promise.all([
+      db.execute(sql`
+        SELECT
+          p.id AS product_id,
+          p.name AS product_name,
+          p.unit AS unit,
+          COALESCE(SUM(si.quantity), 0)::int AS total_quantity,
+          COALESCE(SUM(si.quantity::bigint * si.unit_price::bigint), 0)::bigint AS total_revenue,
+          COUNT(DISTINCT s.id)::int AS transaction_count
+        FROM sale_items si
+        INNER JOIN sales s ON s.id = si.sale_id
+        INNER JOIN products p ON p.id = si.product_id
+        WHERE s.sale_date >= ${range.start}
+          AND s.sale_date < ${range.endExclusive}
+          ${searchSql}
+        GROUP BY p.id, p.name, p.unit
+        ORDER BY total_quantity DESC, total_revenue DESC, p.name ASC
+        LIMIT ${DEFAULT_PAGE_SIZE}
+        OFFSET ${offset}
+      `),
+      db.execute(sql`
+        SELECT COUNT(DISTINCT p.id)::int AS total
+        FROM sale_items si
+        INNER JOIN sales s ON s.id = si.sale_id
+        INNER JOIN products p ON p.id = si.product_id
+        WHERE s.sale_date >= ${range.start}
+          AND s.sale_date < ${range.endExclusive}
+          ${searchSql}
+      `),
+    ])
+
+    const rows = rowsResult as unknown as ReadonlyArray<{
+      product_id: string
+      product_name: string
+      unit: schema.ProductUnit
+      total_quantity: string | number
+      total_revenue: string | number
+      transaction_count: string | number
+    }>
+    const countRow = (
+      countResult as unknown as ReadonlyArray<{ total: string | number }>
+    )[0]
+
+    return c.json({
+      rincian: 'terlaris' as const,
+      data: rows.map((row) => ({
+        productId: row.product_id,
+        productName: row.product_name,
+        unit: row.unit,
+        totalQuantity: Number(row.total_quantity),
+        totalRevenue: Number(row.total_revenue),
+        transactionCount: Number(row.transaction_count),
+      })),
+      total: Number(countRow?.total ?? 0),
+      page: query.halaman,
+      pageSize: DEFAULT_PAGE_SIZE,
+    })
+  }
+
+  if (query.rincian === 'barang_masuk') {
+    const searchSql = searchPattern
+      ? sql`AND p.name ILIKE ${searchPattern} ESCAPE '\\'`
+      : sql``
+
+    const [rowsResult, countResult] = await Promise.all([
+      db.execute(sql`
+        SELECT
+          p.id AS product_id,
+          p.name AS product_name,
+          p.unit AS unit,
+          COALESCE(SUM(se.quantity), 0)::int AS total_quantity,
+          COUNT(*)::int AS entry_count,
+          MAX(se.entry_date) AS last_entry_date
+        FROM stock_entries se
+        INNER JOIN products p ON p.id = se.product_id
+        WHERE se.entry_date >= ${range.entryDateStart}
+          AND se.entry_date <= ${range.entryDateEnd}
+          ${searchSql}
+        GROUP BY p.id, p.name, p.unit
+        ORDER BY total_quantity DESC, p.name ASC
+        LIMIT ${DEFAULT_PAGE_SIZE}
+        OFFSET ${offset}
+      `),
+      db.execute(sql`
+        SELECT COUNT(DISTINCT p.id)::int AS total
+        FROM stock_entries se
+        INNER JOIN products p ON p.id = se.product_id
+        WHERE se.entry_date >= ${range.entryDateStart}
+          AND se.entry_date <= ${range.entryDateEnd}
+          ${searchSql}
+      `),
+    ])
+
+    const rows = rowsResult as unknown as ReadonlyArray<{
+      product_id: string
+      product_name: string
+      unit: schema.ProductUnit
+      total_quantity: string | number
+      entry_count: string | number
+      last_entry_date: string | Date | null
+    }>
+    const countRow = (
+      countResult as unknown as ReadonlyArray<{ total: string | number }>
+    )[0]
+
+    return c.json({
+      rincian: 'barang_masuk' as const,
+      data: rows.map((row) => ({
+        productId: row.product_id,
+        productName: row.product_name,
+        unit: row.unit,
+        totalQuantity: Number(row.total_quantity),
+        entryCount: Number(row.entry_count),
+        lastEntryDate:
+          typeof row.last_entry_date === 'string'
+            ? row.last_entry_date
+            : toIsoStringOrNull(row.last_entry_date),
+      })),
+      total: Number(countRow?.total ?? 0),
+      page: query.halaman,
+      pageSize: DEFAULT_PAGE_SIZE,
+    })
+  }
+
+  // rincian === 'stok' (stok saat ini per barang, kondisi terkini)
+  const whereClause = searchPattern
+    ? ilike(schema.products.name, searchPattern)
+    : undefined
+
+  const [productRows, totalRows] = await Promise.all([
+    db
+      .select({
+        id: schema.products.id,
+        name: schema.products.name,
+        unit: schema.products.unit,
+        sellPrice: schema.products.sellPrice,
+        stock: schema.products.stock,
+        updatedAt: schema.products.updatedAt,
+      })
+      .from(schema.products)
+      .where(whereClause)
+      .orderBy(asc(schema.products.name))
+      .limit(DEFAULT_PAGE_SIZE)
+      .offset(offset),
+    db.select({ total: count() }).from(schema.products).where(whereClause),
+  ])
+
+  return c.json({
+    rincian: 'stok' as const,
+    data: productRows.map((row) => ({
+      productId: row.id,
+      productName: row.name,
+      unit: row.unit,
+      sellPrice: row.sellPrice,
+      stock: row.stock,
+      updatedAt: row.updatedAt.toISOString(),
+    })),
+    total: Number(totalRows[0]?.total ?? 0),
+    page: query.halaman,
+    pageSize: DEFAULT_PAGE_SIZE,
+  })
+})

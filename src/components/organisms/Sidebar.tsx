@@ -1,6 +1,7 @@
 import type { ComponentType } from 'react'
 import { Link, useRouterState } from '@tanstack/react-router'
 import {
+  BarChart3,
   FlaskConical,
   Home,
   LogOut,
@@ -44,6 +45,7 @@ const mainNavItems: ReadonlyArray<SidebarNavItem> = [
 ]
 
 const adminNavItems: ReadonlyArray<SidebarNavItem> = [
+  { id: 'laporan', label: 'Laporan', to: '/laporan', icon: BarChart3 },
   { id: 'akun-kasir', label: 'Akun Kasir', to: '/akun-kasir', icon: Users },
   { id: 'pengaturan', label: 'Pengaturan', to: '/pengaturan', icon: Settings },
 ]

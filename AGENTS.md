@@ -11,7 +11,7 @@ Jika dokumen bertentangan, `PRD.md` menang untuk soal fungsi, `ARCHITECTURE.md` 
 
 ## Aturan Utama
 
-1. **Kerjakan hanya fitur MVP** (PRD bagian 4.1), urut: Login, Akun Kasir dan Pengaturan (admin), Data Barang, Barang Masuk, Kasir, Utang. Jangan menambah fitur dari bagian 4.2 (fitur masa depan).
+1. **Kerjakan hanya fitur yang disetujui** (PRD bagian 4.1), urut: Login, Akun Kasir dan Pengaturan (admin), Data Barang, Barang Masuk, Kasir, Utang, dan Laporan Harian & Bulanan (admin). Jangan menambah fitur dari bagian 4.2 (fitur masa depan).
 2. **Jangan mengarang.** Bagian bertanda `[...]` di dokumen berarti belum diputuskan. Berhenti dan tanyakan ke Project Owner, jangan menebak hal yang tidak tertulis di dokumen.
 3. **Hanya layanan gratis.** Jangan menambah layanan atau paket berbayar. Jika perlu layanan baru, tanyakan dulu.
 4. **Jangan mengganti tech-stack** tanpa persetujuan Project Owner.
@@ -19,7 +19,7 @@ Jika dokumen bertentangan, `PRD.md` menang untuk soal fungsi, `ARCHITECTURE.md` 
 
 ## Tech-Stack
 
-TanStack React Start, TanStack Redact, TanStack React Form + Valibot, TanStack React Table, TanStack React Query, TanStack Charts (hanya jika ada laporan), Tailwind CSS + daisyUI, lucide-react, Better Auth, Hono (di dalam proyek Start), Drizzle, PostgreSQL di Supabase (hanya database, bukan login), hosting Vercel.
+TanStack React Start, TanStack Redact, TanStack React Form + Valibot, TanStack React Table, TanStack React Query, TanStack Charts (untuk grafik laporan bulanan), Tailwind CSS + daisyUI, lucide-react, Better Auth, Hono (di dalam proyek Start), Drizzle, PostgreSQL di Supabase (hanya database, bukan login), hosting Vercel.
 
 Catatan Redact: masih versi 0. Ikuti panduan setup resminya untuk TanStack Start. Jika ada pustaka yang bermasalah dengan Redact, hentikan dan laporkan, jangan diam-diam mengganti Redact.
 
@@ -76,10 +76,10 @@ Catatan Redact: masih versi 0. Ikuti panduan setup resminya untuk TanStack Start
 
 - Bahasa antarmuka: Bahasa Indonesia.
 - Sederhana, tombol besar, minim langkah, nyaman dipakai kasir di HP maupun komputer.
-- Layout responsive dengan navbar dan sidebar. Menu Akun Kasir dan Pengaturan hanya tampil untuk admin.
+- Layout responsive dengan navbar dan sidebar. Menu Laporan, Akun Kasir, dan Pengaturan hanya tampil untuk admin.
 - Format uang dalam rupiah.
 - Pakai tema daisyUI light dan dark persis seperti di `ARCHITECTURE.md` bagian 8.1. Jangan mengubah warna atau menambah tema lain.
 
 ## Di Luar Cakupan
 
-Cetak struk, pengingat WhatsApp, peringatan stok menipis, laporan dan grafik, hak akses lebih rinci selain admin dan kasir, barcode, data pemasok.
+Cetak struk, pengingat WhatsApp, peringatan stok menipis, pencatatan harga beli dan perhitungan laba, ekspor atau cetak laporan (PDF/Excel), hak akses lebih rinci selain admin dan kasir, barcode, data pemasok.
