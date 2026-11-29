@@ -3,6 +3,7 @@ import { Link, useRouterState } from '@tanstack/react-router'
 import {
   FlaskConical,
   Home,
+  LogOut,
   Package,
   PackagePlus,
   Settings,
@@ -14,6 +15,7 @@ import {
 } from 'lucide-react'
 import { ThemeToggle } from '@/components/atoms/ThemeToggle'
 import { cn } from '@/lib/cn'
+import type { SessionUser } from '@/server/auth'
 
 export interface SidebarNavItem {
   id: string
@@ -25,9 +27,12 @@ export interface SidebarNavItem {
 
 export interface SidebarProps {
   appName: string
+  user?: SessionUser | null
   open: boolean
   onClose: () => void
   showAdminSection?: boolean
+  onLogout?: () => void
+  isLoggingOut?: boolean
 }
 
 const mainNavItems: ReadonlyArray<SidebarNavItem> = [
@@ -90,9 +95,12 @@ function NavItemRow({
 
 export function Sidebar({
   appName,
+  user,
   open,
   onClose,
   showAdminSection = false,
+  onLogout,
+  isLoggingOut = false,
 }: SidebarProps) {
   const pathname = useRouterState({
     select: (state) => state.location.pathname,
@@ -176,11 +184,41 @@ export function Sidebar({
         )}
       </nav>
 
-      <div className="border-t border-base-300 p-3 flex items-center justify-between gap-2">
-        <span className="text-xs font-medium text-base-content/60 px-2">
-          Tampilan
-        </span>
-        <ThemeToggle compact={false} className="btn-xs min-h-9" />
+      <div className="border-t border-base-300 p-3 space-y-2">
+        {user && (
+          <div className="px-2 py-1 text-xs text-base-content/70">
+            <p className="font-semibold text-base-content truncate">{user.name}</p>
+            <p className="truncate">
+              @{user.username} · {user.role === 'admin' ? 'Admin' : 'Kasir'}
+            </p>
+          </div>
+        )}
+
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-xs font-medium text-base-content/60 px-2">
+            Tampilan
+          </span>
+          <ThemeToggle compact={false} className="btn-xs min-h-9" />
+        </div>
+
+        {user && onLogout && (
+          <button
+            type="button"
+            onClick={() => {
+              onClose()
+              onLogout()
+            }}
+            disabled={isLoggingOut}
+            className="btn btn-ghost btn-sm min-h-10 w-full justify-start gap-2 text-error hover:bg-error/10"
+          >
+            {isLoggingOut ? (
+              <span className="loading loading-spinner loading-xs" aria-hidden="true" />
+            ) : (
+              <LogOut className="size-4 shrink-0" aria-hidden="true" />
+            )}
+            <span>Keluar</span>
+          </button>
+        )}
       </div>
     </div>
   )

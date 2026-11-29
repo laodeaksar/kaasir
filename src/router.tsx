@@ -10,6 +10,9 @@ export function getRouter() {
     routeTree,
     context: {
       queryClient,
+      session: null,
+      appName: '',
+      databaseConfigured: false,
     },
     defaultPreload: 'intent',
     scrollRestoration: true,

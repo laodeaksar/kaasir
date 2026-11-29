@@ -1,48 +1,136 @@
 import { Link, createFileRoute } from '@tanstack/react-router'
-import { ArrowRight, FlaskConical, Layers } from 'lucide-react'
-import { EmptyState } from '@/components/molecules/EmptyState'
+import {
+  FlaskConical,
+  Package,
+  PackagePlus,
+  Settings,
+  ShieldCheck,
+  ShoppingCart,
+  Users,
+  Wallet,
+} from 'lucide-react'
+import { Badge } from '@/components/atoms/Badge'
 import { HeaderButton } from '@/components/molecules/HeaderButton'
 import { PageHeader } from '@/components/molecules/PageHeader'
+import { requireSession } from '@/lib/route-guards'
+import { useAdminCheckQuery } from '@/queries/auth'
 
 export const Route = createFileRoute('/')({
-  component: HomePlaceholderPage,
+  beforeLoad: ({ context }) => {
+    const session = requireSession(context)
+    return { session }
+  },
+  component: HomePage,
 })
 
-function HomePlaceholderPage() {
+function HomePage() {
+  const { session, appName } = Route.useRouteContext()
   const isDev = import.meta.env.DEV
+  const isAdmin = session?.user.role === 'admin'
+  const adminCheckQuery = useAdminCheckQuery(isAdmin)
 
   return (
     <section className="space-y-6">
       <PageHeader
         title="Beranda"
-        description="Fondasi tampilan dan komponen bersama Kasiar sudah siap digunakan untuk tahap berikutnya."
+        description={`Selamat datang di ${appName}, ${session?.user.name ?? 'Pengguna'}.`}
         action={
           isDev ? (
             <Link to="/uji-komponen">
               <HeaderButton icon={<FlaskConical className="size-4" aria-hidden="true" />}>
-                Buka Uji Komponen
+                Uji Komponen
               </HeaderButton>
             </Link>
           ) : undefined
         }
       />
 
-      <EmptyState
-        icon={<Layers className="size-6" aria-hidden="true" />}
-        title="Fondasi Tampilan Tahap 1 Siap"
-        description="Halaman fitur (Login, Akun Kasir, Pengaturan, Data Barang, Barang Masuk, Kasir, dan Utang) akan dibangun pada tahap-tahap berikutnya."
-        action={
-          isDev ? (
-            <Link
-              to="/uji-komponen"
-              className="btn btn-primary min-h-11 gap-2"
-            >
-              <span>Lihat Semua Komponen di /uji-komponen</span>
-              <ArrowRight className="size-4" aria-hidden="true" />
-            </Link>
-          ) : undefined
-        }
-      />
+      <div className="rounded-box border border-base-300 bg-base-100 p-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="space-y-1">
+          <div className="flex items-center gap-2">
+            <h2 className="text-base font-semibold text-base-content">
+              {session?.user.name}
+            </h2>
+            <Badge tone={isAdmin ? 'primary' : 'neutral'}>
+              {isAdmin ? 'Admin' : 'Kasir'}
+            </Badge>
+          </div>
+          <p className="text-sm text-base-content/70">
+            Username: <span className="font-medium text-base-content">@{session?.user.username}</span>
+          </p>
+        </div>
+
+        {isAdmin && adminCheckQuery.data?.ok && (
+          <div className="flex items-center gap-2 text-xs font-medium text-success">
+            <ShieldCheck className="size-4 shrink-0" aria-hidden="true" />
+            <span>Akses admin terverifikasi di server</span>
+          </div>
+        )}
+      </div>
+
+      <div className="space-y-3">
+        <h2 className="text-sm font-semibold text-base-content/70">
+          Menu Utama (Segera Hadir di Tahap Berikutnya)
+        </h2>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {[
+            {
+              title: 'Kasir',
+              desc: 'Catat penjualan tunai maupun utang dan kurangi stok otomatis.',
+              icon: ShoppingCart,
+            },
+            {
+              title: 'Barang Masuk',
+              desc: 'Catat stok barang yang baru datang agar jumlah selalu akurat.',
+              icon: PackagePlus,
+            },
+            {
+              title: 'Data Barang',
+              desc: 'Kelola daftar sembako, satuan, harga jual, dan stok saat ini.',
+              icon: Package,
+            },
+            {
+              title: 'Utang',
+              desc: 'Pantau sisa utang pembeli dan catat pembayaran cicilan.',
+              icon: Wallet,
+            },
+            ...(isAdmin
+              ? [
+                  {
+                    title: 'Akun Kasir',
+                    desc: 'Buat, ubah, dan nonaktifkan akun kasir (khusus admin).',
+                    icon: Users,
+                  },
+                  {
+                    title: 'Pengaturan',
+                    desc: 'Ubah nama aplikasi dan batas jumlah akun kasir aktif.',
+                    icon: Settings,
+                  },
+                ]
+              : []),
+          ].map((item) => {
+            const Icon = item.icon
+            return (
+              <div
+                key={item.title}
+                className="rounded-box border border-base-300 bg-base-100 p-4 space-y-2 opacity-80"
+              >
+                <div className="flex items-center gap-2.5">
+                  <span className="flex size-9 items-center justify-center rounded-box bg-base-200 text-base-content/75">
+                    <Icon className="size-4" aria-hidden="true" />
+                  </span>
+                  <h3 className="text-sm font-semibold text-base-content">
+                    {item.title}
+                  </h3>
+                </div>
+                <p className="text-xs leading-relaxed text-base-content/65">
+                  {item.desc}
+                </p>
+              </div>
+            )
+          })}
+        </div>
+      </div>
     </section>
   )
 }

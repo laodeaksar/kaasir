@@ -1,0 +1,272 @@
+import { Hono } from 'hono'
+import * as v from 'valibot'
+import {
+  getActiveSessionFromHeaders,
+  getAppNameFromDb,
+  getAuth,
+} from '@/server/auth'
+import { isDatabaseConfigured } from '@/server/db'
+import { loginSchema } from '@/validators/auth'
+import {
+  getAuthSession,
+  requireAdmin,
+  requireAuth,
+  verifySameOrigin,
+} from './middleware'
+import type { ApiEnv } from './middleware'
+
+const BLOCKED_AUTH_PATHS = [
+  '/api/auth/sign-up',
+  '/api/auth/change-password',
+  '/api/auth/reset-password',
+  '/api/auth/forget-password',
+  '/api/auth/request-password-reset',
+]
+
+function isBlockedAuthPath(pathname: string): boolean {
+  return BLOCKED_AUTH_PATHS.some(
+    (blocked) => pathname === blocked || pathname.startsWith(`${blocked}/`),
+  )
+}
+
+function collectValidationErrors(
+  issues: ReadonlyArray<v.BaseIssue<unknown>>,
+): Record<string, string> {
+  const fieldErrors: Record<string, string> = {}
+  for (const issue of issues) {
+    const key = issue.path?.[0]?.key
+    if (typeof key === 'string' && !fieldErrors[key]) {
+      fieldErrors[key] = issue.message
+    }
+  }
+  return fieldErrors
+}
+
+function copySetCookies(from: Headers, to: Headers): void {
+  const getSetCookie = (from as Headers & { getSetCookie?: () => Array<string> })
+    .getSetCookie
+  if (typeof getSetCookie === 'function') {
+    for (const cookie of getSetCookie.call(from)) {
+      to.append('set-cookie', cookie)
+    }
+    return
+  }
+  const single = from.get('set-cookie')
+  if (single) {
+    to.append('set-cookie', single)
+  }
+}
+
+function translateAuthError(error: unknown): { status: 401 | 403 | 500; message: string } {
+  const errObj = error as {
+    statusCode?: number
+    body?: { code?: string; message?: string }
+    message?: string
+  } | null
+
+  const code = errObj?.body?.code ?? ''
+  const rawMessage = (errObj?.body?.message ?? errObj?.message ?? '').toLowerCase()
+
+  if (
+    code === 'ACCOUNT_INACTIVE' ||
+    rawMessage.includes('dinonaktifkan') ||
+    errObj?.statusCode === 403
+  ) {
+    return {
+      status: 403,
+      message: 'Akun Anda dinonaktifkan. Hubungi pemilik toko.',
+    }
+  }
+
+  if (
+    code === 'INVALID_USERNAME_OR_PASSWORD' ||
+    code === 'INVALID_EMAIL_OR_PASSWORD' ||
+    code === 'USER_NOT_FOUND' ||
+    code === 'INVALID_PASSWORD' ||
+    errObj?.statusCode === 401 ||
+    rawMessage.includes('invalid') ||
+    rawMessage.includes('password') ||
+    rawMessage.includes('credential')
+  ) {
+    return {
+      status: 401,
+      message: 'Username atau password salah.',
+    }
+  }
+
+  return {
+    status: 500,
+    message: 'Gagal memproses login. Pastikan database sudah terhubung.',
+  }
+}
+
+export const apiApp = new Hono<ApiEnv>().basePath('/api')
+
+apiApp.use('*', verifySameOrigin())
+
+// Konfigurasi publik non-sensitif (nama aplikasi dibaca dari tabel settings)
+apiApp.get('/app-config', async (c) => {
+  const appName = await getAppNameFromDb()
+  return c.json({
+    appName,
+    databaseConfigured: isDatabaseConfigured(),
+  })
+})
+
+// Login dengan username dan password (tanpa cek kekuatan password sesuai PRD)
+apiApp.post('/login', async (c) => {
+  if (!isDatabaseConfigured()) {
+    return c.json(
+      {
+        code: 'DATABASE_NOT_CONFIGURED',
+        message:
+          'Database belum dikonfigurasi. Lengkapi DATABASE_URL di file .env lalu jalankan migrasi dan seed terlebih dahulu.',
+      },
+      503,
+    )
+  }
+
+  let body: unknown
+  try {
+    body = await c.req.json()
+  } catch {
+    return c.json({ message: 'Format data login tidak valid.' }, 400)
+  }
+
+  const parsed = v.safeParse(loginSchema, body)
+  if (!parsed.success) {
+    return c.json(
+      {
+        message: 'Periksa kembali username dan password Anda.',
+        fieldErrors: collectValidationErrors(parsed.issues),
+      },
+      400,
+    )
+  }
+
+  try {
+    const auth = getAuth()
+    const result = await auth.api.signInUsername({
+      body: {
+        username: parsed.output.username.toLowerCase(),
+        password: parsed.output.password,
+      },
+      headers: c.req.raw.headers,
+      returnHeaders: true,
+    })
+
+    const outHeaders = new Headers({
+      'Content-Type': 'application/json; charset=utf-8',
+    })
+    if (result.headers) {
+      copySetCookies(result.headers, outHeaders)
+    }
+
+    const activeSession = await getActiveSessionFromHeaders(
+      result.headers?.get('set-cookie')
+        ? new Headers({
+            cookie: result.headers.get('set-cookie') ?? '',
+          })
+        : c.req.raw.headers,
+    )
+
+    return new Response(
+      JSON.stringify({
+        ok: true,
+        session: activeSession,
+      }),
+      {
+        status: 200,
+        headers: outHeaders,
+      },
+    )
+  } catch (error) {
+    const translated = translateAuthError(error)
+    return c.json({ message: translated.message }, translated.status)
+  }
+})
+
+// Logout
+apiApp.post('/logout', async (c) => {
+  if (!isDatabaseConfigured()) {
+    return c.json({ ok: true })
+  }
+
+  try {
+    const auth = getAuth()
+    const result = await auth.api.signOut({
+      headers: c.req.raw.headers,
+      returnHeaders: true,
+    })
+
+    const outHeaders = new Headers({
+      'Content-Type': 'application/json; charset=utf-8',
+    })
+    if (result.headers) {
+      copySetCookies(result.headers, outHeaders)
+    }
+
+    return new Response(JSON.stringify({ ok: true }), {
+      status: 200,
+      headers: outHeaders,
+    })
+  } catch {
+    return c.json({ ok: true })
+  }
+})
+
+// Endpoint Better Auth dengan blokir pendaftaran mandiri & ganti password mandiri
+apiApp.all('/auth/*', async (c) => {
+  const pathname = new URL(c.req.url).pathname
+  if (isBlockedAuthPath(pathname)) {
+    return c.json(
+      {
+        code: 'FORBIDDEN',
+        message:
+          'Tindakan ini tidak tersedia. Pengelolaan akun dan password hanya dilakukan oleh pemilik toko.',
+      },
+      403,
+    )
+  }
+
+  if (!isDatabaseConfigured()) {
+    return c.json(
+      {
+        code: 'DATABASE_NOT_CONFIGURED',
+        message: 'Database belum dikonfigurasi.',
+      },
+      503,
+    )
+  }
+
+  const auth = getAuth()
+  return auth.handler(c.req.raw)
+})
+
+// Endpoint sesi aktif (wajib login)
+apiApp.get('/me', requireAuth, (c) => {
+  const session = getAuthSession(c)
+  return c.json({ session })
+})
+
+// Endpoint verifikasi akses admin (wajib login + wajib admin di server)
+apiApp.get('/admin/check', requireAuth, requireAdmin, (c) => {
+  const session = getAuthSession(c)
+  return c.json({
+    ok: true,
+    role: session.user.role,
+    username: session.user.username,
+  })
+})
+
+apiApp.notFound((c) => {
+  return c.json({ message: 'Endpoint API tidak ditemukan.' }, 404)
+})
+
+apiApp.onError((err, c) => {
+  console.error('[API Error]', err.message)
+  return c.json(
+    { message: 'Terjadi gangguan pada server. Silakan coba lagi.' },
+    500,
+  )
+})
