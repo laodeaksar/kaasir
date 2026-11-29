@@ -10,7 +10,11 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as AkunKasirRouteImport } from './routes/akun-kasir'
+import { Route as BarangRouteImport } from './routes/barang'
+import { Route as BarangMasukRouteImport } from './routes/barang-masuk'
 import { Route as LoginRouteImport } from './routes/login'
+import { Route as PengaturanRouteImport } from './routes/pengaturan'
 import { Route as UjiKomponenRouteImport } from './routes/uji-komponen'
 import { Route as ApiSplatRouteImport } from './routes/api/$'
 
@@ -19,9 +23,29 @@ const IndexRoute = IndexRouteImport.update({
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AkunKasirRoute = AkunKasirRouteImport.update({
+  id: '/akun-kasir',
+  path: '/akun-kasir',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const BarangRoute = BarangRouteImport.update({
+  id: '/barang',
+  path: '/barang',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const BarangMasukRoute = BarangMasukRouteImport.update({
+  id: '/barang-masuk',
+  path: '/barang-masuk',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const LoginRoute = LoginRouteImport.update({
   id: '/login',
   path: '/login',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PengaturanRoute = PengaturanRouteImport.update({
+  id: '/pengaturan',
+  path: '/pengaturan',
   getParentRoute: () => rootRouteImport,
 } as any)
 const UjiKomponenRoute = UjiKomponenRouteImport.update({
@@ -37,34 +61,75 @@ const ApiSplatRoute = ApiSplatRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/akun-kasir': typeof AkunKasirRoute
+  '/barang': typeof BarangRoute
+  '/barang-masuk': typeof BarangMasukRoute
   '/login': typeof LoginRoute
+  '/pengaturan': typeof PengaturanRoute
   '/uji-komponen': typeof UjiKomponenRoute
   '/api/$': typeof ApiSplatRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/akun-kasir': typeof AkunKasirRoute
+  '/barang': typeof BarangRoute
+  '/barang-masuk': typeof BarangMasukRoute
   '/login': typeof LoginRoute
+  '/pengaturan': typeof PengaturanRoute
   '/uji-komponen': typeof UjiKomponenRoute
   '/api/$': typeof ApiSplatRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/akun-kasir': typeof AkunKasirRoute
+  '/barang': typeof BarangRoute
+  '/barang-masuk': typeof BarangMasukRoute
   '/login': typeof LoginRoute
+  '/pengaturan': typeof PengaturanRoute
   '/uji-komponen': typeof UjiKomponenRoute
   '/api/$': typeof ApiSplatRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/login' | '/uji-komponen' | '/api/$'
+  fullPaths:
+    | '/'
+    | '/akun-kasir'
+    | '/barang'
+    | '/barang-masuk'
+    | '/login'
+    | '/pengaturan'
+    | '/uji-komponen'
+    | '/api/$'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/login' | '/uji-komponen' | '/api/$'
-  id: '__root__' | '/' | '/login' | '/uji-komponen' | '/api/$'
+  to:
+    | '/'
+    | '/akun-kasir'
+    | '/barang'
+    | '/barang-masuk'
+    | '/login'
+    | '/pengaturan'
+    | '/uji-komponen'
+    | '/api/$'
+  id:
+    | '__root__'
+    | '/'
+    | '/akun-kasir'
+    | '/barang'
+    | '/barang-masuk'
+    | '/login'
+    | '/pengaturan'
+    | '/uji-komponen'
+    | '/api/$'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  AkunKasirRoute: typeof AkunKasirRoute
+  BarangRoute: typeof BarangRoute
+  BarangMasukRoute: typeof BarangMasukRoute
   LoginRoute: typeof LoginRoute
+  PengaturanRoute: typeof PengaturanRoute
   UjiKomponenRoute: typeof UjiKomponenRoute
   ApiSplatRoute: typeof ApiSplatRoute
 }
@@ -78,11 +143,39 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/akun-kasir': {
+      id: '/akun-kasir'
+      path: '/akun-kasir'
+      fullPath: '/akun-kasir'
+      preLoaderRoute: typeof AkunKasirRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/barang': {
+      id: '/barang'
+      path: '/barang'
+      fullPath: '/barang'
+      preLoaderRoute: typeof BarangRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/barang-masuk': {
+      id: '/barang-masuk'
+      path: '/barang-masuk'
+      fullPath: '/barang-masuk'
+      preLoaderRoute: typeof BarangMasukRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/login': {
       id: '/login'
       path: '/login'
       fullPath: '/login'
       preLoaderRoute: typeof LoginRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/pengaturan': {
+      id: '/pengaturan'
+      path: '/pengaturan'
+      fullPath: '/pengaturan'
+      preLoaderRoute: typeof PengaturanRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/uji-komponen': {
@@ -104,7 +197,11 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  AkunKasirRoute: AkunKasirRoute,
+  BarangRoute: BarangRoute,
+  BarangMasukRoute: BarangMasukRoute,
   LoginRoute: LoginRoute,
+  PengaturanRoute: PengaturanRoute,
   UjiKomponenRoute: UjiKomponenRoute,
   ApiSplatRoute: ApiSplatRoute,
 }

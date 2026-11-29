@@ -38,14 +38,14 @@ export interface SidebarProps {
 const mainNavItems: ReadonlyArray<SidebarNavItem> = [
   { id: 'beranda', label: 'Beranda', to: '/', icon: Home },
   { id: 'kasir', label: 'Kasir', icon: ShoppingCart, disabled: true },
-  { id: 'barang-masuk', label: 'Barang Masuk', icon: PackagePlus, disabled: true },
-  { id: 'barang', label: 'Data Barang', icon: Package, disabled: true },
+  { id: 'barang-masuk', label: 'Barang Masuk', to: '/barang-masuk', icon: PackagePlus },
+  { id: 'barang', label: 'Data Barang', to: '/barang', icon: Package },
   { id: 'utang', label: 'Utang', icon: Wallet, disabled: true },
 ]
 
 const adminNavItems: ReadonlyArray<SidebarNavItem> = [
-  { id: 'akun-kasir', label: 'Akun Kasir', icon: Users, disabled: true },
-  { id: 'pengaturan', label: 'Pengaturan', icon: Settings, disabled: true },
+  { id: 'akun-kasir', label: 'Akun Kasir', to: '/akun-kasir', icon: Users },
+  { id: 'pengaturan', label: 'Pengaturan', to: '/pengaturan', icon: Settings },
 ]
 
 function NavItemRow({

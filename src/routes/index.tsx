@@ -70,9 +70,95 @@ function HomePage() {
 
       <div className="space-y-3">
         <h2 className="text-sm font-semibold text-base-content/70">
-          Menu Utama (Segera Hadir di Tahap Berikutnya)
+          Menu Utama
         </h2>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <Link
+            to="/barang-masuk"
+            className="group rounded-box border border-base-300 bg-base-100 p-4 space-y-2 transition-colors hover:border-primary/50 hover:bg-base-200/40"
+          >
+            <div className="flex items-center gap-2.5">
+              <span className="flex size-9 items-center justify-center rounded-box bg-primary/10 text-primary">
+                <PackagePlus className="size-4" aria-hidden="true" />
+              </span>
+              <h3 className="text-sm font-semibold text-base-content group-hover:text-primary transition-colors">
+                Barang Masuk
+              </h3>
+            </div>
+            <p className="text-xs leading-relaxed text-base-content/70">
+              Catat stok barang yang baru datang agar jumlah selalu akurat.
+            </p>
+          </Link>
+
+          <Link
+            to="/barang"
+            className="group rounded-box border border-base-300 bg-base-100 p-4 space-y-2 transition-colors hover:border-primary/50 hover:bg-base-200/40"
+          >
+            <div className="flex items-center gap-2.5">
+              <span className="flex size-9 items-center justify-center rounded-box bg-primary/10 text-primary">
+                <Package className="size-4" aria-hidden="true" />
+              </span>
+              <h3 className="text-sm font-semibold text-base-content group-hover:text-primary transition-colors">
+                Data Barang
+              </h3>
+            </div>
+            <p className="text-xs leading-relaxed text-base-content/70">
+              Kelola daftar sembako, satuan, harga jual, dan stok saat ini.
+            </p>
+          </Link>
+        </div>
+      </div>
+
+      {isAdmin && (
+        <div className="space-y-3">
+          <h2 className="text-sm font-semibold text-base-content/70">
+            Menu Admin
+          </h2>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            {[
+              {
+                title: 'Akun Kasir',
+                desc: 'Buat, ubah, nonaktifkan, dan aktifkan kembali akun kasir.',
+                to: '/akun-kasir' as const,
+                icon: Users,
+              },
+              {
+                title: 'Pengaturan',
+                desc: 'Ubah nama aplikasi dan batas jumlah akun kasir aktif.',
+                to: '/pengaturan' as const,
+                icon: Settings,
+              },
+            ].map((item) => {
+              const Icon = item.icon
+              return (
+                <Link
+                  key={item.title}
+                  to={item.to}
+                  className="group rounded-box border border-base-300 bg-base-100 p-4 space-y-2 transition-colors hover:border-primary/50 hover:bg-base-200/40"
+                >
+                  <div className="flex items-center gap-2.5">
+                    <span className="flex size-9 items-center justify-center rounded-box bg-primary/10 text-primary">
+                      <Icon className="size-4" aria-hidden="true" />
+                    </span>
+                    <h3 className="text-sm font-semibold text-base-content group-hover:text-primary transition-colors">
+                      {item.title}
+                    </h3>
+                  </div>
+                  <p className="text-xs leading-relaxed text-base-content/70">
+                    {item.desc}
+                  </p>
+                </Link>
+              )
+            })}
+          </div>
+        </div>
+      )}
+
+      <div className="space-y-3">
+        <h2 className="text-sm font-semibold text-base-content/70">
+          Segera Hadir di Tahap Berikutnya
+        </h2>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           {[
             {
               title: 'Kasir',
@@ -80,40 +166,16 @@ function HomePage() {
               icon: ShoppingCart,
             },
             {
-              title: 'Barang Masuk',
-              desc: 'Catat stok barang yang baru datang agar jumlah selalu akurat.',
-              icon: PackagePlus,
-            },
-            {
-              title: 'Data Barang',
-              desc: 'Kelola daftar sembako, satuan, harga jual, dan stok saat ini.',
-              icon: Package,
-            },
-            {
               title: 'Utang',
               desc: 'Pantau sisa utang pembeli dan catat pembayaran cicilan.',
               icon: Wallet,
             },
-            ...(isAdmin
-              ? [
-                  {
-                    title: 'Akun Kasir',
-                    desc: 'Buat, ubah, dan nonaktifkan akun kasir (khusus admin).',
-                    icon: Users,
-                  },
-                  {
-                    title: 'Pengaturan',
-                    desc: 'Ubah nama aplikasi dan batas jumlah akun kasir aktif.',
-                    icon: Settings,
-                  },
-                ]
-              : []),
           ].map((item) => {
             const Icon = item.icon
             return (
               <div
                 key={item.title}
-                className="rounded-box border border-base-300 bg-base-100 p-4 space-y-2 opacity-80"
+                className="rounded-box border border-base-300 bg-base-100 p-4 space-y-2 opacity-75"
               >
                 <div className="flex items-center gap-2.5">
                   <span className="flex size-9 items-center justify-center rounded-box bg-base-200 text-base-content/75">

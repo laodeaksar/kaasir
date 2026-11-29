@@ -14,6 +14,10 @@ import {
   verifySameOrigin,
 } from './middleware'
 import type { ApiEnv } from './middleware'
+import { productsApi } from './products'
+import { settingsApi } from './settings'
+import { stockEntriesApi } from './stock-entries'
+import { usersApi } from './users'
 
 const BLOCKED_AUTH_PATHS = [
   '/api/auth/sign-up',
@@ -258,6 +262,14 @@ apiApp.get('/admin/check', requireAuth, requireAdmin, (c) => {
     username: session.user.username,
   })
 })
+
+// Endpoint fitur operasional (kasir & admin, wajib login)
+apiApp.route('/products', productsApi)
+apiApp.route('/stock-entries', stockEntriesApi)
+
+// Endpoint khusus admin: manajemen akun kasir dan pengaturan aplikasi
+apiApp.route('/users', usersApi)
+apiApp.route('/settings', settingsApi)
 
 apiApp.notFound((c) => {
   return c.json({ message: 'Endpoint API tidak ditemukan.' }, 404)

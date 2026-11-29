@@ -1,6 +1,8 @@
+import type { ReactNode } from 'react'
 import type { QueryClient } from '@tanstack/react-query'
 import {
   HeadContent,
+  Link,
   Outlet,
   Scripts,
   createRootRouteWithContext,
@@ -9,7 +11,11 @@ import {
   useRouter,
   useRouterState,
 } from '@tanstack/react-router'
+import { AlertTriangle, FileQuestion, Home, RefreshCw } from 'lucide-react'
+import { Button } from '@/components/atoms/Button'
 import { ThemeProvider } from '@/components/atoms/ThemeProvider'
+import { ConfirmProvider } from '@/components/organisms/ConfirmProvider'
+import { ToastProvider } from '@/components/organisms/ToastProvider'
 import { AppLayout } from '@/components/templates/AppLayout'
 import { getRootContextDataFn } from '@/lib/auth-server'
 import { THEME_INIT_SCRIPT } from '@/lib/theme'
@@ -71,10 +77,32 @@ export const Route = createRootRouteWithContext<RouterContext>()({
       ],
     }
   },
-  component: RootDocument,
+  shellComponent: RootDocument,
+  component: RootRouteComponent,
+  errorComponent: ({ reset }) => <RootErrorPage reset={reset} />,
+  notFoundComponent: () => <RootNotFoundPage />,
 })
 
-function RootDocument() {
+function RootDocument({ children }: { children: ReactNode }) {
+  return (
+    <html lang="id" data-theme="light" suppressHydrationWarning>
+      <head>
+        <HeadContent />
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+      </head>
+      <body>
+        <ThemeProvider>
+          <ToastProvider>
+            <ConfirmProvider>{children}</ConfirmProvider>
+          </ToastProvider>
+        </ThemeProvider>
+        <Scripts />
+      </body>
+    </html>
+  )
+}
+
+function RootRouteComponent() {
   const context = Route.useRouteContext()
   const router = useRouter()
   const navigate = useNavigate()
@@ -94,30 +122,87 @@ function RootDocument() {
     await navigate({ to: '/login' })
   }
 
+  if (isLoginRoute) {
+    return <Outlet />
+  }
+
   return (
-    <html lang="id" data-theme="light" suppressHydrationWarning>
-      <head>
-        <HeadContent />
-        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
-      </head>
-      <body>
-        <ThemeProvider>
-          {isLoginRoute ? (
-            <Outlet />
-          ) : (
-            <AppLayout
-              appName={appName}
-              user={session?.user ?? null}
-              showAdminSection={session?.user.role === 'admin'}
-              onLogout={session ? () => void handleLogout() : undefined}
-              isLoggingOut={logoutMutation.isPending}
-            >
-              <Outlet />
-            </AppLayout>
-          )}
-        </ThemeProvider>
-        <Scripts />
-      </body>
-    </html>
+    <AppLayout
+      appName={appName}
+      user={session?.user ?? null}
+      showAdminSection={session?.user.role === 'admin'}
+      onLogout={session ? () => void handleLogout() : undefined}
+      isLoggingOut={logoutMutation.isPending}
+    >
+      <Outlet />
+    </AppLayout>
+  )
+}
+
+function RootErrorPage({ reset }: { reset: () => void }) {
+  const router = useRouter()
+
+  const handleRetry = () => {
+    reset()
+    void router.invalidate()
+  }
+
+  return (
+    <main className="flex min-h-screen items-center justify-center bg-base-200 px-4 py-10">
+      <div className="w-full max-w-md rounded-box border border-base-300 bg-base-100 p-6 sm:p-8 text-center space-y-5">
+        <div className="mx-auto flex size-14 items-center justify-center rounded-full bg-error/15 text-error">
+          <AlertTriangle className="size-7" aria-hidden="true" />
+        </div>
+        <div className="space-y-1.5">
+          <h1 className="text-xl font-bold tracking-tight text-base-content">
+            Terjadi Gangguan
+          </h1>
+          <p className="text-sm leading-relaxed text-base-content/75">
+            Halaman mengalami kendala saat ditampilkan. Silakan muat ulang atau
+            kembali ke beranda.
+          </p>
+        </div>
+        <div className="flex flex-col-reverse gap-2 pt-1 sm:flex-row sm:justify-center">
+          <Link to="/" className="btn btn-ghost min-h-11 gap-2">
+            <Home className="size-4" aria-hidden="true" />
+            <span>Beranda</span>
+          </Link>
+          <Button
+            type="button"
+            variant="primary"
+            onClick={handleRetry}
+            leftIcon={<RefreshCw className="size-4" aria-hidden="true" />}
+          >
+            Coba Lagi
+          </Button>
+        </div>
+      </div>
+    </main>
+  )
+}
+
+function RootNotFoundPage() {
+  return (
+    <main className="flex min-h-screen items-center justify-center bg-base-200 px-4 py-10">
+      <div className="w-full max-w-md rounded-box border border-base-300 bg-base-100 p-6 sm:p-8 text-center space-y-5">
+        <div className="mx-auto flex size-14 items-center justify-center rounded-full bg-warning/15 text-warning">
+          <FileQuestion className="size-7" aria-hidden="true" />
+        </div>
+        <div className="space-y-1.5">
+          <h1 className="text-xl font-bold tracking-tight text-base-content">
+            Halaman Tidak Ditemukan
+          </h1>
+          <p className="text-sm leading-relaxed text-base-content/75">
+            Alamat halaman yang Anda buka tidak tersedia atau sudah dipindahkan.
+          </p>
+        </div>
+        <div className="pt-1 flex justify-center">
+          <Link to="/" className="btn btn-primary min-h-11 gap-2">
+            <Home className="size-4" aria-hidden="true" />
+            <span>Kembali ke Beranda</span>
+          </Link>
+        </div>
+      </div>
+    </main>
   )
 }

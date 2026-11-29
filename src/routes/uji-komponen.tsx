@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { useForm } from '@tanstack/react-form'
 import { createFileRoute } from '@tanstack/react-router'
 import {
@@ -26,8 +26,6 @@ import {
 import type { SelectOption } from '@/components/molecules/FormFields'
 import { HeaderButton } from '@/components/molecules/HeaderButton'
 import { PageHeader } from '@/components/molecules/PageHeader'
-import { ConfirmModal } from '@/components/organisms/ConfirmModal'
-import type { ConfirmVariant } from '@/components/organisms/ConfirmModal'
 import { Modal } from '@/components/organisms/Modal'
 import {
   DataTable,
@@ -40,6 +38,8 @@ import {
   StatusBadgeCell,
   createDataTableColumnHelper,
 } from '@/components/organisms/data-table'
+import { useConfirm } from '@/lib/confirm'
+import type { ConfirmVariant } from '@/lib/confirm'
 import {
   formatDate,
   formatNumber,
@@ -205,84 +205,86 @@ function UjiKomponenContent() {
     INITIAL_MOCK_PRODUCTS,
   )
   const [tableMode, setTableMode] = useState<DemoTableMode>('data')
-  const [isFormModalOpen, setIsFormModalOpen] = useState(false)
-  const [editingRow, setEditingRow] = useState<MockProductRow | null>(null)
-  const [lastSubmittedInfo, setLastSubmittedInfo] = useState<string | null>(null)
-
-  const [confirmState, setConfirmState] = useState<{
+  const [modal, setModal] = useState<{
     open: boolean
-    variant: ConfirmVariant
-    title: string
-    description: string
-    hideCancel?: boolean
-    confirmLabel?: string
+    barang: MockProductRow | null
   }>({
     open: false,
-    variant: 'confirm',
-    title: '',
-    description: '',
+    barang: null,
   })
+  const [lastSubmittedInfo, setLastSubmittedInfo] = useState<string | null>(null)
 
-  const openConfirm = (
-    variant: ConfirmVariant,
-    opts?: {
-      title?: string
-      description?: string
-      hideCancel?: boolean
-      confirmLabel?: string
+  const confirm = useConfirm()
+
+  const openConfirm = useCallback(
+    (
+      variant: ConfirmVariant,
+      opts?: {
+        title?: string
+        description?: string
+        hideCancel?: boolean
+        confirmLabel?: string
+      },
+    ) => {
+      const defaults: Record<
+        ConfirmVariant,
+        {
+          title: string
+          description: string
+          hideCancel?: boolean
+          confirmLabel?: string
+        }
+      > = {
+        warning: {
+          title: 'Stok Tidak Mencukupi',
+          description:
+            'Beras Medium Karung 50 kg hanya tersedia 12 karung. Sesuaikan jumlah sebelum melanjutkan transaksi.',
+          hideCancel: true,
+          confirmLabel: 'Tutup',
+        },
+        danger: {
+          title: 'Hapus Data Barang?',
+          description:
+            'Barang yang dipilih akan dihapus dari daftar. Pastikan barang tidak sedang digunakan.',
+          confirmLabel: 'Ya, Hapus',
+        },
+        info: {
+          title: 'Informasi Perubahan Harga',
+          description:
+            'Perubahan harga jual hanya berlaku untuk transaksi baru dan tidak mengubah riwayat transaksi sebelumnya.',
+          hideCancel: true,
+          confirmLabel: 'Mengerti',
+        },
+        confirm: {
+          title: 'Simpan Transaksi Sekarang?',
+          description:
+            'Pastikan daftar barang dan total pembayaran sudah sesuai sebelum transaksi disimpan.',
+          confirmLabel: 'Lanjutkan',
+        },
+      }
+
+      const base = defaults[variant]
+      void confirm({
+        variant,
+        title: opts?.title ?? base.title,
+        description: opts?.description ?? base.description,
+        hideCancel: opts?.hideCancel ?? base.hideCancel,
+        confirmLabel: opts?.confirmLabel ?? base.confirmLabel,
+      })
     },
-  ) => {
-    const defaults: Record<
-      ConfirmVariant,
-      { title: string; description: string; hideCancel?: boolean; confirmLabel?: string }
-    > = {
-      warning: {
-        title: 'Stok Tidak Mencukupi',
-        description:
-          'Beras Medium Karung 50 kg hanya tersedia 12 karung. Sesuaikan jumlah sebelum melanjutkan transaksi.',
-        hideCancel: true,
-        confirmLabel: 'Tutup',
-      },
-      danger: {
-        title: 'Hapus Data Barang?',
-        description:
-          'Barang yang dipilih akan dihapus dari daftar. Pastikan barang tidak sedang digunakan.',
-        confirmLabel: 'Ya, Hapus',
-      },
-      info: {
-        title: 'Informasi Perubahan Harga',
-        description:
-          'Perubahan harga jual hanya berlaku untuk transaksi baru dan tidak mengubah riwayat transaksi sebelumnya.',
-        hideCancel: true,
-        confirmLabel: 'Mengerti',
-      },
-      confirm: {
-        title: 'Simpan Transaksi Sekarang?',
-        description:
-          'Pastikan daftar barang dan total pembayaran sudah sesuai sebelum transaksi disimpan.',
-        confirmLabel: 'Lanjutkan',
-      },
-    }
-
-    const base = defaults[variant]
-    setConfirmState({
-      open: true,
-      variant,
-      title: opts?.title ?? base.title,
-      description: opts?.description ?? base.description,
-      hideCancel: opts?.hideCancel ?? base.hideCancel,
-      confirmLabel: opts?.confirmLabel ?? base.confirmLabel,
-    })
-  }
+    [confirm],
+  )
 
   const openCreateModal = () => {
-    setEditingRow(null)
-    setIsFormModalOpen(true)
+    setModal({ open: true, barang: null })
   }
 
   const openEditModal = (row: MockProductRow) => {
-    setEditingRow(row)
-    setIsFormModalOpen(true)
+    setModal({ open: true, barang: row })
+  }
+
+  const closeModal = () => {
+    setModal({ open: false, barang: null })
   }
 
   const filteredProducts = useMemo(() => {
@@ -377,7 +379,7 @@ function UjiKomponenContent() {
         ),
       }),
     ],
-    [],
+    [openConfirm],
   )
 
   const updateSearch = (next: Partial<typeof search>) => {
@@ -437,11 +439,11 @@ function UjiKomponenContent() {
         </div>
       </section>
 
-      {/* 2. Modal & ConfirmModal */}
+      {/* 2. Modal & useConfirm */}
       <section className="rounded-box border border-base-300 bg-base-100 p-5 space-y-4">
         <div>
           <h2 className="text-base font-bold text-base-content">
-            2. Modal & Modal Konfirmasi
+            2. Modal & Konfirmasi (`useConfirm`)
           </h2>
           <p className="text-xs text-base-content/70 mt-0.5">
             Modal biasa muncul dari bawah di HP dan tengah di desktop. Modal konfirmasi selalu di tengah dengan ikon dan warna tema sesuai kondisi.
@@ -636,25 +638,28 @@ function UjiKomponenContent() {
 
       {/* Modal Satu Form untuk Tambah dan Edit */}
       <Modal
-        open={isFormModalOpen}
-        onClose={() => setIsFormModalOpen(false)}
-        title={editingRow ? 'Ubah Data Barang (Demo)' : 'Tambah Data Barang (Demo)'}
+        open={modal.open}
+        onClose={closeModal}
+        title={
+          modal.barang ? 'Ubah Data Barang (Demo)' : 'Tambah Data Barang (Demo)'
+        }
         description={
-          editingRow
+          modal.barang
             ? 'Form yang sama digunakan untuk mengubah data: kolom otomatis terisi data lama.'
             : 'Form yang sama digunakan untuk menambah data: seluruh kolom dimulai kosong.'
         }
       >
         <SampleEntityForm
-          key={editingRow?.id ?? 'create'}
-          mode={editingRow ? 'edit' : 'create'}
-          initialData={editingRow}
-          onCancel={() => setIsFormModalOpen(false)}
+          key={modal.barang?.id ?? 'create'}
+          mode={modal.barang ? 'edit' : 'create'}
+          initialData={modal.barang}
+          onCancel={closeModal}
           onSuccess={(values) => {
-            if (editingRow) {
+            if (modal.barang) {
+              const targetId = modal.barang.id
               setProducts((prev) =>
                 prev.map((item) =>
-                  item.id === editingRow.id
+                  item.id === targetId
                     ? {
                         ...item,
                         nama: values.nama,
@@ -682,21 +687,10 @@ function UjiKomponenContent() {
               setProducts((prev) => [newItem, ...prev])
               setLastSubmittedInfo(`Data "${values.nama}" berhasil ditambahkan (simulasi).`)
             }
-            setIsFormModalOpen(false)
+            closeModal()
           }}
         />
       </Modal>
-
-      <ConfirmModal
-        open={confirmState.open}
-        onClose={() => setConfirmState((prev) => ({ ...prev, open: false }))}
-        onConfirm={() => setConfirmState((prev) => ({ ...prev, open: false }))}
-        variant={confirmState.variant}
-        title={confirmState.title}
-        description={confirmState.description}
-        hideCancel={confirmState.hideCancel}
-        confirmLabel={confirmState.confirmLabel}
-      />
     </div>
   )
 }
