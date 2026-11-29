@@ -41,6 +41,7 @@ export function StockEntryFormCard({ sectionRef }: StockEntryFormCardProps) {
   const [productModalOpen, setProductModalOpen] = useState(false)
   const [formError, setFormError] = useState<string | null>(null)
   const [serverFieldErrors, setServerFieldErrors] = useState<FieldErrors>({})
+  const [formResetKey, setFormResetKey] = useState(0)
 
   const products = productsQuery.data ?? EMPTY_PRODUCTS
 
@@ -93,6 +94,7 @@ export function StockEntryFormCard({ sectionRef }: StockEntryFormCardProps) {
           quantity: null,
           entryDate: toDateInputValue(),
         })
+        setFormResetKey((prev) => prev + 1)
       } catch (error) {
         if (isApiError(error)) {
           setServerFieldErrors(error.fieldErrors)
@@ -204,6 +206,7 @@ export function StockEntryFormCard({ sectionRef }: StockEntryFormCardProps) {
       )}
 
       <form
+        key={formResetKey}
         onSubmit={(event) => {
           event.preventDefault()
           event.stopPropagation()

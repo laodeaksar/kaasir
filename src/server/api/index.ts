@@ -14,7 +14,10 @@ import {
   verifySameOrigin,
 } from './middleware'
 import type { ApiEnv } from './middleware'
+import { customersApi } from './customers'
+import { debtsApi } from './debts'
 import { productsApi } from './products'
+import { salesApi } from './sales'
 import { settingsApi } from './settings'
 import { stockEntriesApi } from './stock-entries'
 import { usersApi } from './users'
@@ -266,6 +269,9 @@ apiApp.get('/admin/check', requireAuth, requireAdmin, (c) => {
 // Endpoint fitur operasional (kasir & admin, wajib login)
 apiApp.route('/products', productsApi)
 apiApp.route('/stock-entries', stockEntriesApi)
+apiApp.route('/customers', customersApi)
+apiApp.route('/sales', salesApi)
+apiApp.route('/debts', debtsApi)
 
 // Endpoint khusus admin: manajemen akun kasir dan pengaturan aplikasi
 apiApp.route('/users', usersApi)

@@ -37,10 +37,10 @@ export interface SidebarProps {
 
 const mainNavItems: ReadonlyArray<SidebarNavItem> = [
   { id: 'beranda', label: 'Beranda', to: '/', icon: Home },
-  { id: 'kasir', label: 'Kasir', icon: ShoppingCart, disabled: true },
+  { id: 'kasir', label: 'Kasir', to: '/kasir', icon: ShoppingCart },
   { id: 'barang-masuk', label: 'Barang Masuk', to: '/barang-masuk', icon: PackagePlus },
   { id: 'barang', label: 'Data Barang', to: '/barang', icon: Package },
-  { id: 'utang', label: 'Utang', icon: Wallet, disabled: true },
+  { id: 'utang', label: 'Utang', to: '/utang', icon: Wallet },
 ]
 
 const adminNavItems: ReadonlyArray<SidebarNavItem> = [

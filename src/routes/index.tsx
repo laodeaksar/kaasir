@@ -72,7 +72,24 @@ function HomePage() {
         <h2 className="text-sm font-semibold text-base-content/70">
           Menu Utama
         </h2>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <Link
+            to="/kasir"
+            className="group rounded-box border border-base-300 bg-base-100 p-4 space-y-2 transition-colors hover:border-primary/50 hover:bg-base-200/40"
+          >
+            <div className="flex items-center gap-2.5">
+              <span className="flex size-9 items-center justify-center rounded-box bg-primary/10 text-primary">
+                <ShoppingCart className="size-4" aria-hidden="true" />
+              </span>
+              <h3 className="text-sm font-semibold text-base-content group-hover:text-primary transition-colors">
+                Kasir
+              </h3>
+            </div>
+            <p className="text-xs leading-relaxed text-base-content/70">
+              Catat penjualan tunai maupun utang dan kurangi stok otomatis.
+            </p>
+          </Link>
+
           <Link
             to="/barang-masuk"
             className="group rounded-box border border-base-300 bg-base-100 p-4 space-y-2 transition-colors hover:border-primary/50 hover:bg-base-200/40"
@@ -104,6 +121,23 @@ function HomePage() {
             </div>
             <p className="text-xs leading-relaxed text-base-content/70">
               Kelola daftar sembako, satuan, harga jual, dan stok saat ini.
+            </p>
+          </Link>
+
+          <Link
+            to="/utang"
+            className="group rounded-box border border-base-300 bg-base-100 p-4 space-y-2 transition-colors hover:border-primary/50 hover:bg-base-200/40"
+          >
+            <div className="flex items-center gap-2.5">
+              <span className="flex size-9 items-center justify-center rounded-box bg-primary/10 text-primary">
+                <Wallet className="size-4" aria-hidden="true" />
+              </span>
+              <h3 className="text-sm font-semibold text-base-content group-hover:text-primary transition-colors">
+                Utang
+              </h3>
+            </div>
+            <p className="text-xs leading-relaxed text-base-content/70">
+              Pantau sisa utang pembeli dan catat pembayaran cicilan hingga lunas.
             </p>
           </Link>
         </div>
@@ -153,46 +187,6 @@ function HomePage() {
           </div>
         </div>
       )}
-
-      <div className="space-y-3">
-        <h2 className="text-sm font-semibold text-base-content/70">
-          Segera Hadir di Tahap Berikutnya
-        </h2>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          {[
-            {
-              title: 'Kasir',
-              desc: 'Catat penjualan tunai maupun utang dan kurangi stok otomatis.',
-              icon: ShoppingCart,
-            },
-            {
-              title: 'Utang',
-              desc: 'Pantau sisa utang pembeli dan catat pembayaran cicilan.',
-              icon: Wallet,
-            },
-          ].map((item) => {
-            const Icon = item.icon
-            return (
-              <div
-                key={item.title}
-                className="rounded-box border border-base-300 bg-base-100 p-4 space-y-2 opacity-75"
-              >
-                <div className="flex items-center gap-2.5">
-                  <span className="flex size-9 items-center justify-center rounded-box bg-base-200 text-base-content/75">
-                    <Icon className="size-4" aria-hidden="true" />
-                  </span>
-                  <h3 className="text-sm font-semibold text-base-content">
-                    {item.title}
-                  </h3>
-                </div>
-                <p className="text-xs leading-relaxed text-base-content/65">
-                  {item.desc}
-                </p>
-              </div>
-            )
-          })}
-        </div>
-      </div>
     </section>
   )
 }

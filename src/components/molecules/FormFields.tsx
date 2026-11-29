@@ -31,7 +31,12 @@ interface BaseFieldProps {
   className?: string
   error?: string
   showErrorBeforeTouch?: boolean
+  validator?: boolean
+  validatorHint?: string
+  title?: string
 }
+
+const DEFAULT_PHONE_PATTERN = '[0-9+\\s\\-]{8,16}'
 
 function resolveError<TValue>(
   field: TanStackFieldAdapter<TValue>,
@@ -51,10 +56,31 @@ function resolveError<TValue>(
   return getFieldErrorMessage(field.state.meta.errors)
 }
 
+function buildDescribedBy(
+  id: string,
+  errorMsg?: string,
+  hint?: string,
+  validatorHint?: string,
+): string | undefined {
+  if (errorMsg) {
+    return `${id}-error`
+  }
+  const ids: Array<string> = []
+  if (validatorHint) {
+    ids.push(`${id}-validator-hint`)
+  }
+  if (hint) {
+    ids.push(`${id}-hint`)
+  }
+  return ids.length > 0 ? ids.join(' ') : undefined
+}
+
 export interface TextFieldProps extends BaseFieldProps {
   field: TanStackFieldAdapter<string>
   autoComplete?: string
+  minLength?: number
   maxLength?: number
+  pattern?: string
 }
 
 export function TextField({
@@ -68,12 +94,28 @@ export function TextField({
   className,
   error,
   showErrorBeforeTouch,
+  validator = true,
+  validatorHint,
+  title,
   autoComplete,
+  minLength,
   maxLength,
+  pattern,
 }: TextFieldProps) {
   const autoId = useId()
   const id = `${field.name}-${autoId}`
   const errorMsg = resolveError(field, error, showErrorBeforeTouch)
+
+  const resolvedValidatorHint = validator
+    ? (validatorHint ??
+      (minLength
+        ? `Minimal ${minLength} karakter.`
+        : pattern
+          ? `Format ${label.toLowerCase()} tidak sesuai.`
+          : required
+            ? `${label} wajib diisi.`
+            : undefined))
+    : undefined
 
   return (
     <FieldWrapper
@@ -82,6 +124,7 @@ export function TextField({
       required={required}
       optional={optional}
       hint={hint}
+      validatorHint={resolvedValidatorHint}
       error={errorMsg}
       className={className}
     >
@@ -93,13 +136,23 @@ export function TextField({
         onChange={(e) => field.handleChange(e.target.value)}
         onBlur={field.handleBlur}
         placeholder={placeholder}
+        required={required}
         disabled={disabled}
         autoComplete={autoComplete}
+        minLength={minLength}
         maxLength={maxLength}
+        pattern={pattern}
+        title={title ?? resolvedValidatorHint}
         aria-invalid={Boolean(errorMsg)}
-        aria-describedby={errorMsg ? `${id}-error` : hint ? `${id}-hint` : undefined}
+        aria-describedby={buildDescribedBy(
+          id,
+          errorMsg,
+          hint,
+          resolvedValidatorHint,
+        )}
         className={cn(
           'input input-bordered w-full min-h-11 bg-base-100 text-base-content',
+          validator && 'validator',
           errorMsg && 'input-error',
         )}
       />
@@ -112,6 +165,8 @@ export interface PasswordFieldProps extends BaseFieldProps {
   showStrength?: boolean
   username?: string
   autoComplete?: string
+  minLength?: number
+  pattern?: string
 }
 
 export function PasswordField({
@@ -125,9 +180,14 @@ export function PasswordField({
   className,
   error,
   showErrorBeforeTouch,
+  validator = true,
+  validatorHint,
+  title,
   showStrength = false,
   username,
   autoComplete,
+  minLength,
+  pattern,
 }: PasswordFieldProps) {
   const autoId = useId()
   const id = `${field.name}-${autoId}`
@@ -138,6 +198,15 @@ export function PasswordField({
   const strength = showStrength
     ? evaluatePasswordStrength(value, username)
     : null
+
+  const resolvedValidatorHint = validator
+    ? (validatorHint ??
+      (minLength
+        ? `Password minimal ${minLength} karakter.`
+        : required
+          ? `${label} wajib diisi.`
+          : undefined))
+    : undefined
 
   return (
     <FieldWrapper
@@ -156,6 +225,7 @@ export function PasswordField({
         <div
           className={cn(
             'input input-bordered flex w-full min-h-11 items-center gap-2 bg-base-100 pr-2',
+            validator && 'validator',
             errorMsg && 'input-error',
           )}
         >
@@ -171,12 +241,19 @@ export function PasswordField({
               field.handleBlur()
             }}
             placeholder={placeholder}
+            required={required}
+            minLength={minLength}
+            pattern={pattern}
+            title={title ?? resolvedValidatorHint}
             disabled={disabled}
             autoComplete={autoComplete}
             aria-invalid={Boolean(errorMsg)}
-            aria-describedby={
-              errorMsg ? `${id}-error` : hint ? `${id}-hint` : undefined
-            }
+            aria-describedby={buildDescribedBy(
+              id,
+              errorMsg,
+              hint,
+              resolvedValidatorHint,
+            )}
             className="w-full grow bg-transparent text-base-content outline-none"
           />
           <button
@@ -194,6 +271,14 @@ export function PasswordField({
             )}
           </button>
         </div>
+        {!errorMsg && resolvedValidatorHint && (
+          <p
+            id={`${id}-validator-hint`}
+            className="validator-hint hidden mt-1.5 font-medium"
+          >
+            {resolvedValidatorHint}
+          </p>
+        )}
       </div>
 
       {strength && (
@@ -222,6 +307,9 @@ export function NumberField({
   className,
   error,
   showErrorBeforeTouch,
+  validator = true,
+  validatorHint,
+  title,
   min,
   max,
   step = 1,
@@ -235,6 +323,19 @@ export function NumberField({
       ? ''
       : String(field.state.value)
 
+  const resolvedValidatorHint = validator
+    ? (validatorHint ??
+      (min !== undefined && max !== undefined
+        ? `Masukkan angka antara ${min} sampai ${max}.`
+        : min !== undefined
+          ? `Nilai minimal ${min}.`
+          : max !== undefined
+            ? `Nilai maksimal ${max}.`
+            : required
+              ? `${label} wajib diisi.`
+              : undefined))
+    : undefined
+
   return (
     <FieldWrapper
       id={id}
@@ -242,12 +343,14 @@ export function NumberField({
       required={required}
       optional={optional}
       hint={hint}
+      validatorHint={resolvedValidatorHint}
       error={errorMsg}
       className={className}
     >
       <div
         className={cn(
           'input input-bordered flex w-full min-h-11 items-center gap-2 bg-base-100',
+          validator && 'validator',
           errorMsg && 'input-error',
         )}
       >
@@ -271,11 +374,16 @@ export function NumberField({
           }}
           onBlur={field.handleBlur}
           placeholder={placeholder}
+          required={required}
+          title={title ?? resolvedValidatorHint}
           disabled={disabled}
           aria-invalid={Boolean(errorMsg)}
-          aria-describedby={
-            errorMsg ? `${id}-error` : hint ? `${id}-hint` : undefined
-          }
+          aria-describedby={buildDescribedBy(
+            id,
+            errorMsg,
+            hint,
+            resolvedValidatorHint,
+          )}
           className="w-full grow bg-transparent text-base-content tabular-nums outline-none"
         />
         {unit && (
@@ -290,6 +398,7 @@ export function NumberField({
 
 export interface RupiahFieldProps extends BaseFieldProps {
   field: TanStackFieldAdapter<number | null>
+  allowZero?: boolean
 }
 
 export function RupiahField({
@@ -303,11 +412,24 @@ export function RupiahField({
   className,
   error,
   showErrorBeforeTouch,
+  validator = true,
+  validatorHint,
+  title,
+  allowZero = false,
 }: RupiahFieldProps) {
   const autoId = useId()
   const id = `${field.name}-${autoId}`
   const errorMsg = resolveError(field, error, showErrorBeforeTouch)
   const formatted = formatRupiahInput(field.state.value)
+
+  const resolvedValidatorHint = validator
+    ? (validatorHint ??
+      (allowZero
+        ? required
+          ? `${label} wajib diisi.`
+          : undefined
+        : `${label} harus lebih dari Rp0.`))
+    : undefined
 
   return (
     <FieldWrapper
@@ -316,12 +438,14 @@ export function RupiahField({
       required={required}
       optional={optional}
       hint={hint}
+      validatorHint={resolvedValidatorHint}
       error={errorMsg}
       className={className}
     >
       <div
         className={cn(
           'input input-bordered flex w-full min-h-11 items-center gap-2 bg-base-100',
+          validator && 'validator',
           errorMsg && 'input-error',
         )}
       >
@@ -340,11 +464,17 @@ export function RupiahField({
           }}
           onBlur={field.handleBlur}
           placeholder={placeholder}
+          required={required}
+          pattern={allowZero ? '[0-9.]+' : '[1-9][0-9.]*'}
+          title={title ?? resolvedValidatorHint}
           disabled={disabled}
           aria-invalid={Boolean(errorMsg)}
-          aria-describedby={
-            errorMsg ? `${id}-error` : hint ? `${id}-hint` : undefined
-          }
+          aria-describedby={buildDescribedBy(
+            id,
+            errorMsg,
+            hint,
+            resolvedValidatorHint,
+          )}
           className="w-full grow bg-transparent text-base-content tabular-nums outline-none"
         />
       </div>
@@ -354,6 +484,7 @@ export function RupiahField({
 
 export interface PhoneFieldProps extends BaseFieldProps {
   field: TanStackFieldAdapter<string>
+  pattern?: string
 }
 
 export function PhoneField({
@@ -367,10 +498,18 @@ export function PhoneField({
   className,
   error,
   showErrorBeforeTouch,
+  validator = true,
+  validatorHint,
+  title,
+  pattern = DEFAULT_PHONE_PATTERN,
 }: PhoneFieldProps) {
   const autoId = useId()
   const id = `${field.name}-${autoId}`
   const errorMsg = resolveError(field, error, showErrorBeforeTouch)
+
+  const resolvedValidatorHint = validator
+    ? (validatorHint ?? 'Nomor telepon harus 8–16 angka.')
+    : undefined
 
   return (
     <FieldWrapper
@@ -379,6 +518,7 @@ export function PhoneField({
       required={required}
       optional={optional}
       hint={hint}
+      validatorHint={resolvedValidatorHint}
       error={errorMsg}
       className={className}
     >
@@ -391,14 +531,21 @@ export function PhoneField({
         onChange={(e) => field.handleChange(e.target.value)}
         onBlur={field.handleBlur}
         placeholder={placeholder}
+        required={required}
+        pattern={pattern}
+        title={title ?? resolvedValidatorHint}
         disabled={disabled}
         autoComplete="tel"
         aria-invalid={Boolean(errorMsg)}
-        aria-describedby={
-          errorMsg ? `${id}-error` : hint ? `${id}-hint` : undefined
-        }
+        aria-describedby={buildDescribedBy(
+          id,
+          errorMsg,
+          hint,
+          resolvedValidatorHint,
+        )}
         className={cn(
           'input input-bordered w-full min-h-11 bg-base-100 text-base-content tabular-nums',
+          validator && 'validator',
           errorMsg && 'input-error',
         )}
       />
@@ -428,11 +575,18 @@ export function SelectField({
   className,
   error,
   showErrorBeforeTouch,
+  validator = true,
+  validatorHint,
+  title,
   options,
 }: SelectFieldProps) {
   const autoId = useId()
   const id = `${field.name}-${autoId}`
   const errorMsg = resolveError(field, error, showErrorBeforeTouch)
+
+  const resolvedValidatorHint = validator
+    ? (validatorHint ?? (required ? `${label} wajib dipilih.` : undefined))
+    : undefined
 
   return (
     <FieldWrapper
@@ -441,6 +595,7 @@ export function SelectField({
       required={required}
       optional={optional}
       hint={hint}
+      validatorHint={resolvedValidatorHint}
       error={errorMsg}
       className={className}
     >
@@ -450,13 +605,19 @@ export function SelectField({
         value={field.state.value ?? ''}
         onChange={(e) => field.handleChange(e.target.value)}
         onBlur={field.handleBlur}
+        required={required}
+        title={title ?? resolvedValidatorHint}
         disabled={disabled}
         aria-invalid={Boolean(errorMsg)}
-        aria-describedby={
-          errorMsg ? `${id}-error` : hint ? `${id}-hint` : undefined
-        }
+        aria-describedby={buildDescribedBy(
+          id,
+          errorMsg,
+          hint,
+          resolvedValidatorHint,
+        )}
         className={cn(
           'select select-bordered w-full min-h-11 bg-base-100 text-base-content',
+          validator && 'validator',
           errorMsg && 'select-error',
         )}
       >
@@ -487,12 +648,28 @@ export function DateField({
   className,
   error,
   showErrorBeforeTouch,
+  validator = true,
+  validatorHint,
+  title,
   min,
   max,
 }: DateFieldProps) {
   const autoId = useId()
   const id = `${field.name}-${autoId}`
   const errorMsg = resolveError(field, error, showErrorBeforeTouch)
+
+  const resolvedValidatorHint = validator
+    ? (validatorHint ??
+      (min && max
+        ? `Pilih tanggal antara ${min} sampai ${max}.`
+        : min
+          ? `Tanggal minimal ${min}.`
+          : max
+            ? `Tanggal maksimal ${max}.`
+            : required
+              ? `${label} wajib diisi.`
+              : undefined))
+    : undefined
 
   return (
     <FieldWrapper
@@ -501,6 +678,7 @@ export function DateField({
       required={required}
       optional={optional}
       hint={hint}
+      validatorHint={resolvedValidatorHint}
       error={errorMsg}
       className={className}
     >
@@ -513,13 +691,19 @@ export function DateField({
         value={field.state.value ?? ''}
         onChange={(e) => field.handleChange(e.target.value)}
         onBlur={field.handleBlur}
+        required={required}
+        title={title ?? resolvedValidatorHint}
         disabled={disabled}
         aria-invalid={Boolean(errorMsg)}
-        aria-describedby={
-          errorMsg ? `${id}-error` : hint ? `${id}-hint` : undefined
-        }
+        aria-describedby={buildDescribedBy(
+          id,
+          errorMsg,
+          hint,
+          resolvedValidatorHint,
+        )}
         className={cn(
           'input input-bordered w-full min-h-11 bg-base-100 text-base-content tabular-nums',
+          validator && 'validator',
           errorMsg && 'input-error',
         )}
       />

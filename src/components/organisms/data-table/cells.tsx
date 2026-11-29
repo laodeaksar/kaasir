@@ -46,6 +46,7 @@ export type StatusBadgePreset =
   | 'nonaktif'
   | 'lunas'
   | 'utang'
+  | 'belum_lunas'
 
 const statusPresetMap: Record<
   StatusBadgePreset,
@@ -55,6 +56,7 @@ const statusPresetMap: Record<
   nonaktif: { label: 'Nonaktif', tone: 'neutral' },
   lunas: { label: 'Lunas', tone: 'success' },
   utang: { label: 'Utang', tone: 'warning' },
+  belum_lunas: { label: 'Belum Lunas', tone: 'warning' },
 }
 
 export interface StatusBadgeCellProps {
