@@ -1,0 +1,208 @@
+import type { ComponentType } from 'react'
+import { Link, useRouterState } from '@tanstack/react-router'
+import {
+  FlaskConical,
+  Home,
+  Package,
+  PackagePlus,
+  Settings,
+  ShoppingCart,
+  Store,
+  Users,
+  Wallet,
+  X,
+} from 'lucide-react'
+import { ThemeToggle } from '@/components/atoms/ThemeToggle'
+import { cn } from '@/lib/cn'
+
+export interface SidebarNavItem {
+  id: string
+  label: string
+  to?: string
+  icon: ComponentType<{ className?: string }>
+  disabled?: boolean
+}
+
+export interface SidebarProps {
+  appName: string
+  open: boolean
+  onClose: () => void
+  showAdminSection?: boolean
+}
+
+const mainNavItems: ReadonlyArray<SidebarNavItem> = [
+  { id: 'beranda', label: 'Beranda', to: '/', icon: Home },
+  { id: 'kasir', label: 'Kasir', icon: ShoppingCart, disabled: true },
+  { id: 'barang-masuk', label: 'Barang Masuk', icon: PackagePlus, disabled: true },
+  { id: 'barang', label: 'Data Barang', icon: Package, disabled: true },
+  { id: 'utang', label: 'Utang', icon: Wallet, disabled: true },
+]
+
+const adminNavItems: ReadonlyArray<SidebarNavItem> = [
+  { id: 'akun-kasir', label: 'Akun Kasir', icon: Users, disabled: true },
+  { id: 'pengaturan', label: 'Pengaturan', icon: Settings, disabled: true },
+]
+
+function NavItemRow({
+  item,
+  currentPath,
+  onNavigate,
+}: {
+  item: SidebarNavItem
+  currentPath: string
+  onNavigate: () => void
+}) {
+  const Icon = item.icon
+  const isActive = item.to
+    ? item.to === '/'
+      ? currentPath === '/'
+      : currentPath.startsWith(item.to)
+    : false
+
+  if (item.disabled || !item.to) {
+    return (
+      <div
+        aria-disabled="true"
+        className="flex min-h-11 items-center gap-3 rounded-box px-3 py-2 text-sm font-medium text-base-content/40 cursor-not-allowed select-none"
+      >
+        <Icon className="size-4 shrink-0" />
+        <span className="truncate">{item.label}</span>
+      </div>
+    )
+  }
+
+  return (
+    <Link
+      to={item.to}
+      onClick={onNavigate}
+      className={cn(
+        'flex min-h-11 items-center gap-3 rounded-box px-3 py-2 text-sm font-medium transition-colors whitespace-nowrap',
+        isActive
+          ? 'bg-primary text-primary-content'
+          : 'text-base-content/80 hover:bg-base-200 hover:text-base-content',
+      )}
+    >
+      <Icon className="size-4 shrink-0" />
+      <span className="truncate">{item.label}</span>
+    </Link>
+  )
+}
+
+export function Sidebar({
+  appName,
+  open,
+  onClose,
+  showAdminSection = false,
+}: SidebarProps) {
+  const pathname = useRouterState({
+    select: (state) => state.location.pathname,
+  })
+  const isDev = import.meta.env.DEV
+
+  const sidebarContent = (
+    <div className="flex h-full flex-col bg-base-100 border-r border-base-300">
+      <div className="flex h-16 items-center justify-between gap-2 border-b border-base-300 px-4">
+        <Link
+          to="/"
+          onClick={onClose}
+          className="flex items-center gap-2.5 text-base font-bold tracking-tight text-base-content whitespace-nowrap min-w-0"
+        >
+          <span className="flex size-8 items-center justify-center rounded-box bg-primary text-primary-content shrink-0">
+            <Store className="size-4" aria-hidden="true" />
+          </span>
+          <span className="truncate">{appName}</span>
+        </Link>
+
+        <button
+          type="button"
+          onClick={onClose}
+          className="btn btn-ghost btn-sm btn-square lg:hidden"
+          aria-label="Tutup menu navigasi"
+        >
+          <X className="size-4" aria-hidden="true" />
+        </button>
+      </div>
+
+      <nav
+        aria-label="Navigasi utama"
+        className="flex-1 overflow-y-auto px-3 py-4 space-y-6"
+      >
+        <div className="space-y-1">
+          <p className="px-3 pb-1 text-xs font-semibold text-base-content/50">
+            Menu Utama
+          </p>
+          {mainNavItems.map((item) => (
+            <NavItemRow
+              key={item.id}
+              item={item}
+              currentPath={pathname}
+              onNavigate={onClose}
+            />
+          ))}
+        </div>
+
+        {showAdminSection && (
+          <div className="space-y-1">
+            <p className="px-3 pb-1 text-xs font-semibold text-base-content/50">
+              Admin
+            </p>
+            {adminNavItems.map((item) => (
+              <NavItemRow
+                key={item.id}
+                item={item}
+                currentPath={pathname}
+                onNavigate={onClose}
+              />
+            ))}
+          </div>
+        )}
+
+        {isDev && (
+          <div className="space-y-1 border-t border-base-300 pt-4">
+            <p className="px-3 pb-1 text-xs font-semibold text-base-content/50">
+              Pengembangan
+            </p>
+            <NavItemRow
+              item={{
+                id: 'uji-komponen',
+                label: 'Uji Komponen',
+                to: '/uji-komponen',
+                icon: FlaskConical,
+              }}
+              currentPath={pathname}
+              onNavigate={onClose}
+            />
+          </div>
+        )}
+      </nav>
+
+      <div className="border-t border-base-300 p-3 flex items-center justify-between gap-2">
+        <span className="text-xs font-medium text-base-content/60 px-2">
+          Tampilan
+        </span>
+        <ThemeToggle compact={false} className="btn-xs min-h-9" />
+      </div>
+    </div>
+  )
+
+  return (
+    <>
+      <aside className="hidden lg:fixed lg:inset-y-0 lg:left-0 lg:z-40 lg:block lg:w-64">
+        {sidebarContent}
+      </aside>
+
+      {open && (
+        <div className="fixed inset-0 z-50 lg:hidden" role="dialog" aria-modal="true">
+          <div
+            className="fixed inset-0 bg-neutral/40"
+            onClick={onClose}
+            aria-hidden="true"
+          />
+          <aside className="fixed inset-y-0 left-0 w-72 max-w-[85vw] shadow-xl">
+            {sidebarContent}
+          </aside>
+        </div>
+      )}
+    </>
+  )
+}

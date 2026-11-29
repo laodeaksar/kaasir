@@ -1,0 +1,6 @@
+{
+  "name": "Kasiar",
+  "description": "Aplikasi web pencatatan stok sembako, barang masuk, kasir, dan utang pembeli.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
