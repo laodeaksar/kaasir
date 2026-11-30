@@ -87,6 +87,50 @@ Buka aplikasi di `http://localhost:3000` lalu masuk menggunakan kredensial Admin
 | `npm run db:seed` | Membuat akun Admin pertama dan pengaturan awal aplikasi |
 | `npm run db:studio` | Membuka Drizzle Studio untuk melihat isi database |
 
+## Cara Deploy (Supabase + Vercel)
+
+Aplikasi ini dirancang menggunakan paket gratis **Supabase** (untuk database PostgreSQL) dan **Vercel** (untuk hosting web).
+
+### 1. Siapkan Database di Supabase
+1. Buat akun atau masuk ke [Supabase](https://supabase.com), lalu buat proyek baru (pilih wilayah terdekat, misalnya **Singapore**).
+2. Setelah proyek aktif, klik tombol **Connect** (atau menu **Project Settings → Database**).
+3. Salin **Connection String** bertipe **Transaction Pooler** (port `6543`) lalu ganti `[YOUR-PASSWORD]` dengan kata sandi database yang Anda buat.
+   > Koneksi database di aplikasi ini sudah memakai opsi `prepare: false`, sehingga langsung kompatibel dengan Transaction Pooler Supabase di lingkungan *serverless* Vercel.
+
+### 2. Jalankan Migrasi & Buat Akun Admin Awal (Cukup Sekali)
+Dari komputer Anda (atau terminal yang terhubung ke proyek ini), pastikan `.env` berisi `DATABASE_URL` Supabase beserta `ADMIN_USERNAME`, `ADMIN_PASSWORD`, dan `ADMIN_NAME`, lalu jalankan:
+```bash
+npm run db:migrate
+npm run db:seed
+```
+Langkah ini membuat seluruh tabel database, pengaturan awal aplikasi (`Kasiar`), dan akun Admin pertama.
+
+### 3. Deploy ke Vercel
+1. Pastikan kode terbaru sudah tersimpan (*push*) di repositori GitHub Anda.
+2. Masuk ke [Vercel](https://vercel.com), klik **Add New → Project**, lalu pilih repositori GitHub proyek ini.
+3. Pada bagian **Build and Output Settings**, biarkan bawaan atau pastikan:
+   - **Install Command:** `npm install`
+   - **Build Command:** `npm run build`
+   > Plugin Nitro pada proyek ini otomatis mendeteksi lingkungan Vercel saat proses *build*.
+4. Pada bagian **Environment Variables**, tambahkan variabel berikut untuk lingkungan **Production** (dan **Preview** bila perlu):
+
+   | Variabel | Contoh / Keterangan |
+   | --- | --- |
+   | `DATABASE_URL` | Connection string Transaction Pooler Supabase dari langkah 1 |
+   | `BETTER_AUTH_SECRET` | String acak rahasia minimal 32 karakter (bisa dibuat lewat `openssl rand -base64 32`) |
+   | `BETTER_AUTH_URL` | Alamat domain Vercel Anda, misalnya `https://kasiar.vercel.app` (tanpa garis miring `/` di akhir) |
+
+   > `ADMIN_USERNAME` dan `ADMIN_PASSWORD` tidak wajib disimpan di Vercel jika akun Admin sudah dibuat lewat `npm run db:seed` pada langkah 2.
+
+5. Klik **Deploy** dan tunggu sampai proses *build* selesai.
+6. Jika alamat domain produksi berbeda dari nilai `BETTER_AUTH_URL` yang Anda masukkan pertama kali (misalnya setelah menghubungkan domain khusus), perbarui `BETTER_AUTH_URL` di **Vercel → Settings → Environment Variables**, lalu lakukan **Redeploy** agar sesi login bekerja dengan benar.
+
+### 4. Pemeriksaan Setelah Deploy
+1. Buka URL aplikasi Vercel Anda; pastikan otomatis diarahkan ke halaman `/login`.
+2. Masuk memakai akun Admin yang dibuat pada langkah 2.
+3. Pastikan menu **Beranda**, **Kasir**, **Barang Masuk**, **Data Barang**, **Utang**, **Laporan**, **Akun Kasir**, dan **Pengaturan** dapat dibuka tanpa error.
+4. Uji segarkan (*refresh*) halaman dan keluar (*logout*) lalu masuk kembali untuk memastikan sesi login berjalan normal.
+
 ## Dokumen Proyek
 
 - [`PRD.md`](./PRD.md) — Tujuan produk, alur pengguna, cakupan fitur, dan aturan bisnis.
