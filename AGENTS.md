@@ -11,7 +11,7 @@ Jika dokumen bertentangan, `PRD.md` menang untuk soal fungsi, `ARCHITECTURE.md` 
 
 ## Aturan Utama
 
-1. **Kerjakan hanya fitur yang disetujui** (PRD bagian 4.1), urut: Login, Akun Kasir dan Pengaturan (admin), Data Barang, Barang Masuk, Kasir, Utang, dan Laporan Harian & Bulanan (admin). Jangan menambah fitur dari bagian 4.2 (fitur masa depan).
+1. **Kerjakan hanya fitur MVP** (PRD bagian 4.1), urut: Login, Akun Kasir dan Pengaturan (admin), Data Barang, Barang Masuk, Kasir, Utang. Jangan menambah fitur dari bagian 4.2 (fitur masa depan).
 2. **Jangan mengarang.** Bagian bertanda `[...]` di dokumen berarti belum diputuskan. Berhenti dan tanyakan ke Project Owner, jangan menebak hal yang tidak tertulis di dokumen.
 3. **Hanya layanan gratis.** Jangan menambah layanan atau paket berbayar. Jika perlu layanan baru, tanyakan dulu.
 4. **Jangan mengganti tech-stack** tanpa persetujuan Project Owner.
@@ -19,7 +19,7 @@ Jika dokumen bertentangan, `PRD.md` menang untuk soal fungsi, `ARCHITECTURE.md` 
 
 ## Tech-Stack
 
-TanStack React Start, TanStack Redact, TanStack React Form + Valibot, TanStack React Table, TanStack React Query, TanStack Charts (untuk grafik laporan bulanan), Tailwind CSS + daisyUI, lucide-react, Better Auth, Hono (di dalam proyek Start), Drizzle, PostgreSQL di Supabase (hanya database, bukan login), hosting Vercel.
+TanStack React Start, TanStack Redact, TanStack React Form + Valibot, TanStack React Table, TanStack React Query, TanStack Charts (hanya jika ada laporan), Tailwind CSS + daisyUI, lucide-react, Better Auth, Hono (di dalam proyek Start), Drizzle, PostgreSQL di Supabase (hanya database, bukan login), hosting Vercel.
 
 Catatan Redact: masih versi 0. Ikuti panduan setup resminya untuk TanStack Start. Jika ada pustaka yang bermasalah dengan Redact, hentikan dan laporkan, jangan diam-diam mengganti Redact.
 
@@ -56,7 +56,9 @@ Catatan Redact: masih versi 0. Ikuti panduan setup resminya untuk TanStack Start
 - Semua aturan ditegakkan di API, bukan hanya di form.
 - Semua endpoint selain login memerlukan sesi valid.
 - Login memakai username dan password. Tidak ada pendaftaran mandiri. Hanya admin (pemilik toko) yang boleh membuat, mengubah, dan menonaktifkan akun kasir, diperiksa di API. Akun tidak dihapus dan bisa diaktifkan kembali oleh admin. Kasir tidak bisa mengganti password sendiri. Admin juga boleh memakai fitur kasir. Akun admin pertama dibuat lewat seed dengan kredensial awal dari environment variables.
-- Satuan barang hanya: kg (eceran), butir (telur eceran), rak (telur), pcs, dan karung (beras 50, 25, 10, 5 kg). Tiap ukuran karung adalah barang terpisah. Rak dan butir adalah barang yang berbeda. Jangan menambah satuan lain dan jangan membuat konversi stok otomatis antar satuan (rak ke butir, karung ke kg).
+- Barang punya dua tingkat: **nama barang** (stok disimpan di sini, dalam satuan dasar pcs, butir, atau kg) dan **barang** (nama + jenis + isi + harga jual). Jenis hanya: pcs, butir, kg, dus (isi per dus dalam pcs, diinput), rak (isi per rak dalam butir, diinput), dan karung (ukuran 50, 25, 10, atau 5 kg, dipilih). Jangan menambah jenis lain.
+- Konversi: jumlah × isi = jumlah dalam satuan dasar (3 dus isi 12 = 36 pcs). Dipakai untuk menambah stok (barang masuk) dan mengurangi stok (penjualan). Semua jenis dalam satu nama barang harus satuan dasar sama. Kombinasi nama, jenis, dan isi tidak boleh kembar.
+- Form tambah barang: nama (pilihan dengan fungsi tambah), jenis (pilihan), lalu isian isi dan jumlah stok awal (dus, rak, dengan hasil konversi langsung ditampilkan) atau multi input ukuran karung (satu baris tiap ukuran 50, 25, 10, 5 kg, berisi harga jual dan jumlah sebagai stok awal) sesuai jenis (`ARCHITECTURE.md` bagian 8.5). Form barang masuk memakai multi input yang sama untuk karung (jumlah per ukuran). Hal yang belum diputuskan (stok awal untuk pcs, butir, kg, hapus barang berriwayat, ubah jenis atau isi, ubah atau hapus nama barang, desimal): tanyakan Project Owner.
 - Penjualan yang melebihi stok (termasuk stok nol) harus menampilkan peringatan dalam bentuk modal konfirmasi (komponen confirm, di tengah layar) dan **diblokir**, tidak boleh dilanjutkan.
 - Nomor telepon pembeli dicatat dan bersifat opsional.
 - Password harus memenuhi aturan di PRD bagian 5 (Aturan password). Password Lemah ditolak di layar dan di server, dan form login tidak memeriksanya. Kolom password menampilkan indikator kekuatan dan popover syarat (ARCHITECTURE.md bagian 8.3).
@@ -76,10 +78,10 @@ Catatan Redact: masih versi 0. Ikuti panduan setup resminya untuk TanStack Start
 
 - Bahasa antarmuka: Bahasa Indonesia.
 - Sederhana, tombol besar, minim langkah, nyaman dipakai kasir di HP maupun komputer.
-- Layout responsive dengan navbar dan sidebar. Menu Laporan, Akun Kasir, dan Pengaturan hanya tampil untuk admin.
+- Layout responsive dengan navbar dan sidebar. Menu Akun Kasir dan Pengaturan hanya tampil untuk admin.
 - Format uang dalam rupiah.
 - Pakai tema daisyUI light dan dark persis seperti di `ARCHITECTURE.md` bagian 8.1. Jangan mengubah warna atau menambah tema lain.
 
 ## Di Luar Cakupan
 
-Cetak struk, pengingat WhatsApp, peringatan stok menipis, pencatatan harga beli dan perhitungan laba, ekspor atau cetak laporan (PDF/Excel), hak akses lebih rinci selain admin dan kasir, barcode, data pemasok.
+Cetak struk, pengingat WhatsApp, peringatan stok menipis, laporan dan grafik, hak akses lebih rinci selain admin dan kasir, barcode, data pemasok.
