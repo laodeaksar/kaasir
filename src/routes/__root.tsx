@@ -17,9 +17,12 @@ import { ThemeProvider } from '@/components/atoms/ThemeProvider'
 import { ConfirmProvider } from '@/components/organisms/ConfirmProvider'
 import { ToastProvider } from '@/components/organisms/ToastProvider'
 import { AppLayout } from '@/components/templates/AppLayout'
-import { getRootContextDataFn } from '@/lib/auth-server'
 import { THEME_INIT_SCRIPT } from '@/lib/theme'
-import { useLogoutMutation } from '@/queries/auth'
+import {
+  authKeys,
+  rootContextQueryOptions,
+  useLogoutMutation,
+} from '@/queries/auth'
 import { useAppConfigQuery } from '@/queries/settings'
 import type { ActiveSession } from '@/server/auth'
 import appCss from '@/styles/app.css?url'
@@ -32,8 +35,11 @@ export interface RouterContext {
 }
 
 export const Route = createRootRouteWithContext<RouterContext>()({
-  beforeLoad: async ({ location }) => {
-    const data = await getRootContextDataFn()
+  beforeLoad: async ({ context, location }) => {
+    const data = await context.queryClient.ensureQueryData({
+      ...rootContextQueryOptions(),
+      revalidateIfStale: true,
+    })
     const isLoginRoute = location.pathname === '/login'
     const isDevShowcaseRoute =
       import.meta.env.DEV && location.pathname === '/uji-komponen'
@@ -146,6 +152,9 @@ function RootErrorPage({ reset }: { reset: () => void }) {
   const router = useRouter()
 
   const handleRetry = () => {
+    router.options.context.queryClient.removeQueries({
+      queryKey: authKeys.rootContext(),
+    })
     reset()
     void router.invalidate()
   }

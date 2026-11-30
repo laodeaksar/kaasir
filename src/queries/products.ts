@@ -126,9 +126,12 @@ export function useProductsListQuery(params: ProductsListSearch) {
 export const productOptionsQueryOptions = () =>
   queryOptions({
     queryKey: productsKeys.options(),
-    queryFn: () =>
-      apiClient.get<{ data: Array<ProductOption> }>('/api/products/options'),
-    select: (res) => res.data,
+    queryFn: async () => {
+      const res = await apiClient.get<{ data: Array<ProductOption> }>(
+        '/api/products/options',
+      )
+      return res.data
+    },
   })
 
 export function useProductOptionsQuery() {
@@ -138,9 +141,12 @@ export function useProductOptionsQuery() {
 export const productNamesQueryOptions = () =>
   queryOptions({
     queryKey: productsKeys.names(),
-    queryFn: () =>
-      apiClient.get<{ data: Array<ProductNameItem> }>('/api/products/names'),
-    select: (res) => res.data,
+    queryFn: async () => {
+      const res = await apiClient.get<{ data: Array<ProductNameItem> }>(
+        '/api/products/names',
+      )
+      return res.data
+    },
   })
 
 export function useProductNamesQuery() {

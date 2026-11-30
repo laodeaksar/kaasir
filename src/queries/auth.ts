@@ -5,11 +5,14 @@ import {
   useQueryClient,
 } from '@tanstack/react-query'
 import { apiClient } from '@/lib/api-client'
+import { getRootContextDataFn } from '@/lib/auth-server'
+import type { RootContextData } from '@/lib/auth-server'
 import type { ActiveSession } from '@/server/auth'
 import type { LoginInput } from '@/validators/auth'
 
 export const authKeys = {
   all: ['auth'] as const,
+  rootContext: () => [...authKeys.all, 'root-context'] as const,
   session: () => [...authKeys.all, 'session'] as const,
   adminCheck: () => [...authKeys.all, 'admin-check'] as const,
 }
@@ -28,6 +31,13 @@ export interface AdminCheckResponse {
   role: 'admin' | 'kasir'
   username: string
 }
+
+export const rootContextQueryOptions = () =>
+  queryOptions({
+    queryKey: authKeys.rootContext(),
+    queryFn: (): Promise<RootContextData> => getRootContextDataFn(),
+    staleTime: 60_000,
+  })
 
 export const sessionQueryOptions = () =>
   queryOptions({
@@ -68,6 +78,7 @@ export function useLoginMutation() {
     mutationFn: (input: LoginInput) =>
       apiClient.post<LoginResponse>('/api/login', input),
     onSuccess: async () => {
+      queryClient.removeQueries({ queryKey: authKeys.rootContext() })
       await queryClient.invalidateQueries({ queryKey: authKeys.all })
     },
   })
@@ -79,6 +90,7 @@ export function useLogoutMutation() {
   return useMutation({
     mutationFn: () => apiClient.post<{ ok: boolean }>('/api/logout'),
     onSuccess: async () => {
+      queryClient.removeQueries({ queryKey: authKeys.rootContext() })
       queryClient.setQueryData(authKeys.session(), null)
       await queryClient.invalidateQueries({ queryKey: authKeys.all })
     },

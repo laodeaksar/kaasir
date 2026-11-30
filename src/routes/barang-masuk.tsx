@@ -13,7 +13,14 @@ import { StockEntryFormCard } from '@/components/organisms/stock-entries/StockEn
 import { createStockEntryColumns } from '@/components/organisms/stock-entries/columns'
 import { getErrorMessage } from '@/lib/api-client'
 import { requireSession } from '@/lib/route-guards'
-import { useStockEntriesListQuery } from '@/queries/stock-entries'
+import {
+  productNamesQueryOptions,
+  productOptionsQueryOptions,
+} from '@/queries/products'
+import {
+  stockEntriesListQueryOptions,
+  useStockEntriesListQuery,
+} from '@/queries/stock-entries'
 import { stockEntriesListSearchSchema } from '@/validators/stock-entries'
 
 export const Route = createFileRoute('/barang-masuk')({
@@ -22,6 +29,21 @@ export const Route = createFileRoute('/barang-masuk')({
     return { session }
   },
   validateSearch: stockEntriesListSearchSchema,
+  loaderDeps: ({ search }) => ({
+    q: search.q,
+    halaman: search.halaman,
+  }),
+  loader: ({ context, deps }) => {
+    void context.queryClient
+      .ensureQueryData(stockEntriesListQueryOptions(deps))
+      .catch(() => undefined)
+    void context.queryClient
+      .ensureQueryData(productOptionsQueryOptions())
+      .catch(() => undefined)
+    void context.queryClient
+      .ensureQueryData(productNamesQueryOptions())
+      .catch(() => undefined)
+  },
   component: BarangMasukPage,
 })
 

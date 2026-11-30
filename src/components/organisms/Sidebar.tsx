@@ -63,7 +63,7 @@ function NavItemRow({
   const isActive = item.to
     ? item.to === '/'
       ? currentPath === '/'
-      : currentPath.startsWith(item.to)
+      : currentPath === item.to || currentPath.startsWith(`${item.to}/`)
     : false
 
   if (item.disabled || !item.to) {

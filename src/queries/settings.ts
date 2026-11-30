@@ -5,7 +5,9 @@ import {
   useQueryClient,
 } from '@tanstack/react-query'
 import { apiClient } from '@/lib/api-client'
+import type { RootContextData } from '@/lib/auth-server'
 import type { UpdateSettingsInput } from '@/validators/settings'
+import { authKeys } from './auth'
 
 export const settingsKeys = {
   all: ['settings'] as const,
@@ -59,8 +61,13 @@ export function useUpdateSettingsMutation() {
       apiClient.patch<AdminSettingsResponse>('/api/settings', payload),
     onSuccess: async (res) => {
       queryClient.setQueryData(settingsKeys.admin(), res)
+      queryClient.setQueryData<RootContextData>(
+        authKeys.rootContext(),
+        (prev) => (prev ? { ...prev, appName: res.data.appName } : prev),
+      )
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: settingsKeys.all }),
+        queryClient.invalidateQueries({ queryKey: authKeys.rootContext() }),
         queryClient.invalidateQueries({ queryKey: ['users'] }),
       ])
     },

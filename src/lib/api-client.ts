@@ -1,3 +1,5 @@
+import { createIsomorphicFn } from '@tanstack/react-start'
+
 export type FieldErrors = Record<string, string>
 
 export interface ApiErrorShape {
@@ -119,6 +121,69 @@ function defaultStatusMessage(status: number): string {
   return 'Permintaan gagal diproses. Silakan coba lagi.'
 }
 
+const executeApiFetch = createIsomorphicFn()
+  .client(async (url: string, init: RequestInit): Promise<Response> => {
+    return fetch(url, {
+      credentials: 'include',
+      ...init,
+    })
+  })
+  .server(async (url: string, init: RequestInit): Promise<Response> => {
+    const [{ getRequestHeaders }, { apiApp }] = await Promise.all([
+      import('@tanstack/react-start/server'),
+      import('@/server/api'),
+    ])
+
+    const incomingHeaders: unknown = getRequestHeaders()
+    const requestHeaders = new Headers(init.headers)
+
+    const forwardHeader = (name: string) => {
+      if (requestHeaders.has(name)) return
+      const value =
+        incomingHeaders instanceof Headers
+          ? incomingHeaders.get(name)
+          : typeof incomingHeaders === 'object' && incomingHeaders !== null
+            ? (
+                incomingHeaders as Record<
+                  string,
+                  string | Array<string> | undefined
+                >
+              )[name]
+            : undefined
+
+      if (typeof value === 'string' && value.length > 0) {
+        requestHeaders.set(name, value)
+      } else if (Array.isArray(value) && value.length > 0) {
+        requestHeaders.set(name, value.join('; '))
+      }
+    }
+
+    forwardHeader('cookie')
+    forwardHeader('host')
+    forwardHeader('x-forwarded-host')
+    forwardHeader('x-forwarded-proto')
+    forwardHeader('user-agent')
+
+    const proto = requestHeaders.get('x-forwarded-proto') || 'http'
+    const host =
+      requestHeaders.get('x-forwarded-host') ||
+      requestHeaders.get('host') ||
+      'localhost:3000'
+
+    const absoluteUrl = /^https?:\/\//i.test(url)
+      ? url
+      : new URL(url, `${proto}://${host}`).toString()
+
+    const method = (init.method ?? 'GET').toUpperCase()
+    const serverRequest = new Request(absoluteUrl, {
+      method,
+      headers: requestHeaders,
+      body: method !== 'GET' && method !== 'HEAD' ? init.body : undefined,
+    })
+
+    return apiApp.fetch(serverRequest)
+  })
+
 export async function apiRequest<TResponse>(
   path: string,
   options: ApiRequestOptions = {},
@@ -133,8 +198,7 @@ export async function apiRequest<TResponse>(
 
   let response: Response
   try {
-    response = await fetch(url, {
-      credentials: 'include',
+    response = await executeApiFetch(url, {
       ...rest,
       headers: requestHeaders,
       body:
