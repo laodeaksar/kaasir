@@ -10,7 +10,13 @@ import {
   isValidQuantityForType,
 } from '@/lib/products'
 import type { KarungSize, ProductType } from '@/lib/products'
-import { baseListSearchSchema } from './search'
+import {
+  aksiSearchSchema,
+  baseListSearchSchema,
+  createListSearchSchema,
+  itemIdSearchSchema,
+  kembaliSearchSchema,
+} from './search'
 
 export { PRODUCT_TYPES, KARUNG_SIZES }
 export type { ProductType, KarungSize }
@@ -25,6 +31,15 @@ export const PRODUCT_TYPE_OPTIONS: ReadonlyArray<{
 
 export const productsListSearchSchema = baseListSearchSchema
 export type ProductsListSearch = v.InferOutput<typeof productsListSearchSchema>
+
+export const productsRouteSearchSchema = createListSearchSchema({
+  aksi: aksiSearchSchema,
+  id: itemIdSearchSchema,
+  kembali: kembaliSearchSchema,
+})
+export type ProductsRouteSearch = v.InferOutput<
+  typeof productsRouteSearchSchema
+>
 
 export const productNameFormSchema = v.object({
   name: v.pipe(

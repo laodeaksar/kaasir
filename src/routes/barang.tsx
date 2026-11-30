@@ -4,6 +4,7 @@ import { Package, Plus, Tags } from 'lucide-react'
 import { Button } from '@/components/atoms/Button'
 import { HeaderButton } from '@/components/molecules/HeaderButton'
 import { PageHeader } from '@/components/molecules/PageHeader'
+import { ReturnBackBar } from '@/components/molecules/ReturnBackBar'
 import {
   DataTable,
   DataTableSearch,
@@ -22,14 +23,14 @@ import {
   useToggleProductStatusMutation,
 } from '@/queries/products'
 import type { ProductItem } from '@/queries/products'
-import { productsListSearchSchema } from '@/validators/products'
+import { productsRouteSearchSchema } from '@/validators/products'
 
 export const Route = createFileRoute('/barang')({
   beforeLoad: ({ context }) => {
     const session = requireSession(context)
     return { session }
   },
-  validateSearch: productsListSearchSchema,
+  validateSearch: productsRouteSearchSchema,
   component: DataBarangPage,
 })
 
@@ -39,29 +40,72 @@ function DataBarangPage() {
   const toast = useToast()
   const confirm = useConfirm()
 
-  const productsQuery = useProductsListQuery(search)
+  const productsQuery = useProductsListQuery({
+    q: search.q,
+    halaman: search.halaman,
+  })
   const deleteMutation = useDeleteProductMutation()
   const toggleStatusMutation = useToggleProductStatusMutation()
 
-  const [modal, setModal] = useState<{
-    open: boolean
-    barang: ProductItem | null
-  }>({
-    open: false,
-    barang: null,
-  })
+  const [selectedProduct, setSelectedProduct] = useState<ProductItem | null>(
+    null,
+  )
   const [namesModalOpen, setNamesModalOpen] = useState(false)
 
+  const editingProduct =
+    search.aksi === 'edit' && search.id
+      ? selectedProduct?.id === search.id
+        ? selectedProduct
+        : (productsQuery.data?.data.find((item) => item.id === search.id) ??
+          null)
+      : null
+
+  const modalOpen =
+    search.aksi === 'tambah' ||
+    (search.aksi === 'edit' && editingProduct !== null)
+
   const openCreateModal = () => {
-    setModal({ open: true, barang: null })
+    setSelectedProduct(null)
+    void navigate({
+      search: (prev) => ({
+        ...prev,
+        aksi: 'tambah',
+        id: '',
+      }),
+      replace: true,
+    })
   }
 
-  const openEditModal = useCallback((product: ProductItem) => {
-    setModal({ open: true, barang: product })
-  }, [])
+  const openEditModal = useCallback(
+    (product: ProductItem) => {
+      setSelectedProduct(product)
+      void navigate({
+        search: (prev) => ({
+          ...prev,
+          aksi: 'edit',
+          id: product.id,
+        }),
+        replace: true,
+      })
+    },
+    [navigate],
+  )
 
   const closeModal = () => {
-    setModal({ open: false, barang: null })
+    setSelectedProduct(null)
+    if (search.kembali) {
+      void navigate({ to: search.kembali })
+      return
+    }
+    void navigate({
+      search: (prev) => ({
+        ...prev,
+        aksi: '',
+        id: '',
+        kembali: '',
+      }),
+      replace: true,
+    })
   }
 
   const handleToggleStatus = useCallback(
@@ -169,16 +213,18 @@ function DataBarangPage() {
 
   const handleResetSearch = () => {
     void navigate({
-      search: {
+      search: (prev) => ({
+        ...prev,
         q: '',
         halaman: 1,
-      },
+      }),
       replace: true,
     })
   }
 
   return (
     <section className="space-y-6">
+      <ReturnBackBar kembali={search.kembali} />
       <PageHeader
         title="Data Barang"
         description="Kelola daftar barang sembako, jenis & isi, harga jual, serta pantau stok gabungan dalam satuan dasar."
@@ -260,9 +306,9 @@ function DataBarangPage() {
       />
 
       <ProductFormModal
-        open={modal.open}
+        open={modalOpen}
         onClose={closeModal}
-        editingProduct={modal.barang}
+        editingProduct={editingProduct}
         onSuccess={(message) => toast.success('Berhasil disimpan', message)}
       />
 

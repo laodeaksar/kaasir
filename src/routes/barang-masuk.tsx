@@ -4,6 +4,7 @@ import { PackagePlus } from 'lucide-react'
 import { Button } from '@/components/atoms/Button'
 import { HeaderButton } from '@/components/molecules/HeaderButton'
 import { PageHeader } from '@/components/molecules/PageHeader'
+import { ReturnBackBar } from '@/components/molecules/ReturnBackBar'
 import {
   DataTable,
   DataTableSearch,
@@ -21,14 +22,14 @@ import {
   stockEntriesListQueryOptions,
   useStockEntriesListQuery,
 } from '@/queries/stock-entries'
-import { stockEntriesListSearchSchema } from '@/validators/stock-entries'
+import { stockEntriesRouteSearchSchema } from '@/validators/stock-entries'
 
 export const Route = createFileRoute('/barang-masuk')({
   beforeLoad: ({ context }) => {
     const session = requireSession(context)
     return { session }
   },
-  validateSearch: stockEntriesListSearchSchema,
+  validateSearch: stockEntriesRouteSearchSchema,
   loaderDeps: ({ search }) => ({
     q: search.q,
     halaman: search.halaman,
@@ -52,7 +53,10 @@ function BarangMasukPage() {
   const navigate = useNavigate({ from: Route.fullPath })
   const formCardRef = useRef<HTMLDivElement>(null)
 
-  const entriesQuery = useStockEntriesListQuery(search)
+  const entriesQuery = useStockEntriesListQuery({
+    q: search.q,
+    halaman: search.halaman,
+  })
 
   const columns = useMemo(() => createStockEntryColumns(), [])
 
@@ -83,16 +87,18 @@ function BarangMasukPage() {
 
   const handleResetSearch = () => {
     void navigate({
-      search: {
+      search: (prev) => ({
+        ...prev,
         q: '',
         halaman: 1,
-      },
+      }),
       replace: true,
     })
   }
 
   return (
     <section className="space-y-6">
+      <ReturnBackBar kembali={search.kembali} />
       <PageHeader
         title="Barang Masuk"
         description="Catat setiap barang yang baru datang agar jumlah stok toko selalu akurat."

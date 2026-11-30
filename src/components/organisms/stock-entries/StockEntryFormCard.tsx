@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import type { RefObject } from 'react'
+import { Link } from '@tanstack/react-router'
 import {
   AlertCircle,
   CheckCircle2,
@@ -19,8 +20,6 @@ import type {
   KarungStockEntryRowValue,
   SelectOption,
 } from '@/components/molecules/FormFields'
-import { ProductFormModal } from '@/components/organisms/products/ProductFormModal'
-import type { ProductFormCreatedResult } from '@/components/organisms/products/ProductFormModal'
 import { getErrorMessage, isApiError } from '@/lib/api-client'
 import type { FieldErrors } from '@/lib/api-client'
 import {
@@ -56,7 +55,6 @@ export function StockEntryFormCard({ sectionRef }: StockEntryFormCardProps) {
   const productNamesQuery = useProductNamesQuery()
   const createEntryMutation = useCreateStockEntryMutation()
 
-  const [productModalOpen, setProductModalOpen] = useState(false)
   const [selectedKey, setSelectedKey] = useState('')
   const [quantity, setQuantity] = useState<number | null>(null)
   const [karungRows, setKarungRows] = useState<Array<KarungStockEntryRowValue>>(
@@ -138,22 +136,6 @@ export function StockEntryFormCard({ sectionRef }: StockEntryFormCardProps) {
     } else {
       setKarungRows([])
     }
-  }
-
-  function handleProductCreated(
-    message: string,
-    result?: ProductFormCreatedResult,
-  ) {
-    toast.success('Barang baru ditambahkan', message)
-    if (!result) return
-    if (result.isKarung) {
-      setSelectedKey(`${KARUNG_PREFIX}${result.productNameId}`)
-    } else if (result.firstProductId) {
-      setSelectedKey(result.firstProductId)
-    }
-    setQuantity(null)
-    setFormError(null)
-    setServerFieldErrors({})
   }
 
   // Pastikan karungRows tersinkron jika daftar karung baru saja dimuat setelah tambah barang
@@ -370,16 +352,14 @@ export function StockEntryFormCard({ sectionRef }: StockEntryFormCardProps) {
           </p>
         </div>
 
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={() => setProductModalOpen(true)}
-          leftIcon={<Plus className="size-4" aria-hidden="true" />}
-          className="self-start sm:self-auto"
+        <Link
+          to="/barang"
+          search={{ aksi: 'tambah', kembali: '/barang-masuk' }}
+          className="btn btn-outline btn-sm min-h-9 self-start sm:self-auto gap-1.5"
         >
-          Tambah Barang Baru
-        </Button>
+          <Plus className="size-4 shrink-0" aria-hidden="true" />
+          <span>Tambah Barang Baru</span>
+        </Link>
       </div>
 
       {selectOptions.length === 0 && (
@@ -607,13 +587,6 @@ export function StockEntryFormCard({ sectionRef }: StockEntryFormCardProps) {
           </Button>
         </div>
       </form>
-
-      <ProductFormModal
-        open={productModalOpen}
-        onClose={() => setProductModalOpen(false)}
-        editingProduct={null}
-        onSuccess={handleProductCreated}
-      />
     </div>
   )
 }

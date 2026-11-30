@@ -1,12 +1,18 @@
 import { useState } from 'react'
 import { useForm } from '@tanstack/react-form'
-import { Link, createFileRoute, useRouter } from '@tanstack/react-router'
+import {
+  Link,
+  createFileRoute,
+  useNavigate,
+  useRouter,
+} from '@tanstack/react-router'
 import { AlertCircle, RefreshCw, Save, Users } from 'lucide-react'
 import { Button } from '@/components/atoms/Button'
 import { Skeleton } from '@/components/atoms/Skeleton'
 import { NumberField, TextField } from '@/components/molecules/FormFields'
 import { HeaderButton } from '@/components/molecules/HeaderButton'
 import { PageHeader } from '@/components/molecules/PageHeader'
+import { ReturnBackBar } from '@/components/molecules/ReturnBackBar'
 import { getErrorMessage, isApiError } from '@/lib/api-client'
 import type { FieldErrors } from '@/lib/api-client'
 import { formatDateTime } from '@/lib/format'
@@ -17,7 +23,10 @@ import {
   useUpdateSettingsMutation,
 } from '@/queries/settings'
 import type { AdminSettingsData } from '@/queries/settings'
-import { updateSettingsSchema } from '@/validators/settings'
+import {
+  settingsRouteSearchSchema,
+  updateSettingsSchema,
+} from '@/validators/settings'
 
 const SETTINGS_FORM_ID = 'pengaturan-form'
 
@@ -26,6 +35,7 @@ export const Route = createFileRoute('/pengaturan')({
     const session = requireAdminRole(context)
     return { session }
   },
+  validateSearch: settingsRouteSearchSchema,
   component: PengaturanPage,
 })
 
@@ -174,6 +184,7 @@ function SettingsForm({
         <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center">
           <Link
             to="/akun-kasir"
+            search={{ kembali: '/pengaturan' }}
             className="btn btn-ghost btn-md min-h-11 gap-2"
           >
             <Users className="size-4 shrink-0" aria-hidden="true" />
@@ -194,6 +205,8 @@ function SettingsForm({
 }
 
 function PengaturanPage() {
+  const search = Route.useSearch()
+  const navigate = useNavigate({ from: Route.fullPath })
   const router = useRouter()
   const toast = useToast()
   const settingsQuery = useAdminSettingsQuery()
@@ -209,10 +222,14 @@ function PengaturanPage() {
       'Pengaturan berhasil disimpan',
       `Nama aplikasi diatur menjadi "${payload.appName}" dengan batas ${payload.maxCashiers} kasir aktif.`,
     )
+    if (search.kembali) {
+      await navigate({ to: search.kembali })
+    }
   }
 
   return (
     <section className="space-y-6">
+      <ReturnBackBar kembali={search.kembali} />
       <PageHeader
         title="Pengaturan"
         description="Ubah nama aplikasi dan batas jumlah akun kasir yang dapat aktif bersamaan."

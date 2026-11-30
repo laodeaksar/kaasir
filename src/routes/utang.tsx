@@ -5,6 +5,7 @@ import { Badge } from '@/components/atoms/Badge'
 import { Button } from '@/components/atoms/Button'
 import { HeaderButton } from '@/components/molecules/HeaderButton'
 import { PageHeader } from '@/components/molecules/PageHeader'
+import { ReturnBackBar } from '@/components/molecules/ReturnBackBar'
 import {
   DataTable,
   DataTableSearch,
@@ -151,6 +152,7 @@ function UtangPage() {
 
   return (
     <section className="space-y-6">
+      <ReturnBackBar kembali={search.kembali} />
       <PageHeader
         title="Utang"
         description="Pantau sisa utang per pembeli, lihat barang yang diutang, dan catat pembayaran cicilan hingga lunas."
@@ -260,7 +262,7 @@ function UtangPage() {
                     >
                       Lihat Semua Riwayat Utang
                     </Button>
-                    <Link to="/kasir">
+                    <Link to="/kasir" search={{ kembali: '/utang' }}>
                       <Button
                         type="button"
                         variant="primary"
@@ -280,7 +282,7 @@ function UtangPage() {
                 description:
                   'Transaksi penjualan dengan cara bayar Utang di halaman Kasir akan otomatis muncul di sini.',
                 action: (
-                  <Link to="/kasir">
+                  <Link to="/kasir" search={{ kembali: '/utang' }}>
                     <Button
                       type="button"
                       variant="primary"

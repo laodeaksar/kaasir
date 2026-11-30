@@ -1,6 +1,6 @@
 import * as v from 'valibot'
 import { formatRupiah } from '@/lib/format'
-import { createListSearchSchema } from './search'
+import { createListSearchSchema, kembaliSearchSchema } from './search'
 
 export const DEBT_STATUS_FILTERS = ['belum_lunas', 'semua'] as const
 export type DebtStatusFilter = (typeof DEBT_STATUS_FILTERS)[number]
@@ -21,6 +21,7 @@ export const debtsListSearchSchema = createListSearchSchema({
     ),
     '',
   ),
+  kembali: kembaliSearchSchema,
 })
 
 export type DebtsListSearch = v.InferOutput<typeof debtsListSearchSchema>

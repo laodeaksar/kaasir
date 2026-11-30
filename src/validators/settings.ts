@@ -1,4 +1,12 @@
 import * as v from 'valibot'
+import { kembaliSearchSchema } from './search'
+
+export const settingsRouteSearchSchema = v.object({
+  kembali: kembaliSearchSchema,
+})
+export type SettingsRouteSearch = v.InferOutput<
+  typeof settingsRouteSearchSchema
+>
 
 export const updateSettingsSchema = v.object({
   appName: v.pipe(

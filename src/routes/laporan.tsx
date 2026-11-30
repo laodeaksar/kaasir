@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { createFileRoute, useNavigate } from '@tanstack/react-router'
+import { Link, createFileRoute, useNavigate } from '@tanstack/react-router'
 import {
   AlertCircle,
   Banknote,
@@ -9,6 +9,7 @@ import {
   Clock,
   Package,
   PackagePlus,
+  Plus,
   RefreshCw,
   ShoppingBag,
   TrendingUp,
@@ -647,6 +648,16 @@ function LaporanPage() {
               title: 'Belum ada data barang',
               description:
                 'Daftar stok saat ini akan tampil setelah barang ditambahkan di menu Data Barang.',
+              action: (
+                <Link
+                  to="/barang"
+                  search={{ aksi: 'tambah', kembali: '/laporan' }}
+                  className="btn btn-primary min-h-11 gap-2"
+                >
+                  <Plus className="size-4 shrink-0" aria-hidden="true" />
+                  <span>Tambah Barang</span>
+                </Link>
+              ),
             }}
             searchEmptyState={{
               title: 'Barang tidak ditemukan',

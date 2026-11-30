@@ -5,6 +5,7 @@ import { Badge } from '@/components/atoms/Badge'
 import { Button } from '@/components/atoms/Button'
 import { HeaderButton } from '@/components/molecules/HeaderButton'
 import { PageHeader } from '@/components/molecules/PageHeader'
+import { ReturnBackBar } from '@/components/molecules/ReturnBackBar'
 import {
   DataTable,
   DataTableSearch,
@@ -22,7 +23,7 @@ import {
   useUsersListQuery,
 } from '@/queries/users'
 import type { CashierItem } from '@/queries/users'
-import { usersListSearchSchema } from '@/validators/users'
+import { usersRouteSearchSchema } from '@/validators/users'
 import type { UserStatusFilter } from '@/validators/users'
 
 export const Route = createFileRoute('/akun-kasir')({
@@ -30,7 +31,7 @@ export const Route = createFileRoute('/akun-kasir')({
     const session = requireAdminRole(context)
     return { session }
   },
-  validateSearch: usersListSearchSchema,
+  validateSearch: usersRouteSearchSchema,
   component: AkunKasirPage,
 })
 
@@ -49,30 +50,73 @@ function AkunKasirPage() {
   const toast = useToast()
   const confirm = useConfirm()
 
-  const usersQuery = useUsersListQuery(search)
+  const usersQuery = useUsersListQuery({
+    q: search.q,
+    halaman: search.halaman,
+    status: search.status,
+  })
   const toggleStatusMutation = useToggleCashierStatusMutation()
 
-  const [formModalOpen, setFormModalOpen] = useState(false)
-  const [editingUser, setEditingUser] = useState<CashierItem | null>(null)
+  const [selectedUser, setSelectedUser] = useState<CashierItem | null>(null)
 
   const summary = usersQuery.data?.summary
   const activeCashiers = summary?.activeCashiers ?? 0
   const maxCashiers = summary?.maxCashiers ?? 1
   const isLimitReached = summary ? activeCashiers >= maxCashiers : false
 
+  const editingUser =
+    search.aksi === 'edit' && search.id
+      ? selectedUser?.id === search.id
+        ? selectedUser
+        : (usersQuery.data?.data.find((item) => item.id === search.id) ?? null)
+      : null
+
+  const formModalOpen =
+    search.aksi === 'tambah' ||
+    (search.aksi === 'edit' && editingUser !== null)
+
   const handleOpenCreate = () => {
-    setEditingUser(null)
-    setFormModalOpen(true)
+    setSelectedUser(null)
+    void navigate({
+      search: (prev) => ({
+        ...prev,
+        aksi: 'tambah',
+        id: '',
+      }),
+      replace: true,
+    })
   }
 
-  const handleOpenEdit = useCallback((user: CashierItem) => {
-    setEditingUser(user)
-    setFormModalOpen(true)
-  }, [])
+  const handleOpenEdit = useCallback(
+    (user: CashierItem) => {
+      setSelectedUser(user)
+      void navigate({
+        search: (prev) => ({
+          ...prev,
+          aksi: 'edit',
+          id: user.id,
+        }),
+        replace: true,
+      })
+    },
+    [navigate],
+  )
 
   const handleCloseFormModal = () => {
-    setFormModalOpen(false)
-    setEditingUser(null)
+    setSelectedUser(null)
+    if (search.kembali) {
+      void navigate({ to: search.kembali })
+      return
+    }
+    void navigate({
+      search: (prev) => ({
+        ...prev,
+        aksi: '',
+        id: '',
+        kembali: '',
+      }),
+      replace: true,
+    })
   }
 
   const handleRequestToggleStatus = useCallback(
@@ -173,11 +217,12 @@ function AkunKasirPage() {
 
   const handleResetFilters = () => {
     void navigate({
-      search: {
+      search: (prev) => ({
+        ...prev,
         q: '',
         halaman: 1,
         status: 'semua',
-      },
+      }),
       replace: true,
     })
   }
@@ -186,6 +231,7 @@ function AkunKasirPage() {
 
   return (
     <section className="space-y-6">
+      <ReturnBackBar kembali={search.kembali} />
       <PageHeader
         title="Akun Kasir"
         description="Kelola akun yang dapat digunakan kasir untuk masuk ke aplikasi."
@@ -215,6 +261,7 @@ function AkunKasirPage() {
           </div>
           <Link
             to="/pengaturan"
+            search={{ kembali: '/akun-kasir' }}
             className="btn btn-ghost btn-sm min-h-9 self-start sm:self-auto gap-1.5 text-primary"
           >
             <Settings className="size-4 shrink-0" aria-hidden="true" />

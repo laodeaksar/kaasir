@@ -1,18 +1,34 @@
 import * as v from 'valibot'
 import { evaluatePasswordStrength } from '@/lib/password-strength'
-import { createListSearchSchema } from './search'
+import {
+  aksiSearchSchema,
+  createListSearchSchema,
+  itemIdSearchSchema,
+  kembaliSearchSchema,
+} from './search'
 
 export const USER_STATUS_FILTERS = ['aktif', 'nonaktif', 'semua'] as const
 export type UserStatusFilter = (typeof USER_STATUS_FILTERS)[number]
 
+const userStatusSearchSchema = v.optional(
+  v.fallback(v.picklist(USER_STATUS_FILTERS), 'semua'),
+  'semua',
+)
+
 export const usersListSearchSchema = createListSearchSchema({
-  status: v.optional(
-    v.fallback(v.picklist(USER_STATUS_FILTERS), 'semua'),
-    'semua',
-  ),
+  status: userStatusSearchSchema,
 })
 
 export type UsersListSearch = v.InferOutput<typeof usersListSearchSchema>
+
+export const usersRouteSearchSchema = createListSearchSchema({
+  status: userStatusSearchSchema,
+  aksi: aksiSearchSchema,
+  id: itemIdSearchSchema,
+  kembali: kembaliSearchSchema,
+})
+
+export type UsersRouteSearch = v.InferOutput<typeof usersRouteSearchSchema>
 
 const usernameFieldSchema = v.pipe(
   v.string('Username wajib diisi'),

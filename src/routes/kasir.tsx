@@ -4,20 +4,21 @@ import { ShoppingCart } from 'lucide-react'
 import { Button } from '@/components/atoms/Button'
 import { HeaderButton } from '@/components/molecules/HeaderButton'
 import { PageHeader } from '@/components/molecules/PageHeader'
+import { ReturnBackBar } from '@/components/molecules/ReturnBackBar'
 import { DataTable } from '@/components/organisms/data-table'
 import { CashierPanel } from '@/components/organisms/sales/CashierPanel'
 import { createSaleHistoryColumns } from '@/components/organisms/sales/columns'
 import { getErrorMessage } from '@/lib/api-client'
 import { requireSession } from '@/lib/route-guards'
 import { useSalesListQuery } from '@/queries/sales'
-import { salesListSearchSchema } from '@/validators/sales'
+import { salesRouteSearchSchema } from '@/validators/sales'
 
 export const Route = createFileRoute('/kasir')({
   beforeLoad: ({ context }) => {
     const session = requireSession(context)
     return { session }
   },
-  validateSearch: salesListSearchSchema,
+  validateSearch: salesRouteSearchSchema,
   component: KasirPage,
 })
 
@@ -26,7 +27,7 @@ function KasirPage() {
   const navigate = useNavigate({ from: Route.fullPath })
   const cashierRef = useRef<HTMLDivElement>(null)
 
-  const salesQuery = useSalesListQuery(search)
+  const salesQuery = useSalesListQuery({ halaman: search.halaman })
 
   const columns = useMemo(() => createSaleHistoryColumns(), [])
 
@@ -46,6 +47,7 @@ function KasirPage() {
 
   return (
     <section className="space-y-8">
+      <ReturnBackBar kembali={search.kembali} />
       <PageHeader
         title="Kasir"
         description="Catat penjualan tunai (Lunas) maupun Utang dan kurangi stok barang secara otomatis."

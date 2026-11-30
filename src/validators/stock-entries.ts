@@ -1,10 +1,21 @@
 import * as v from 'valibot'
 import { hasAtMostOneDecimal } from '@/lib/products'
-import { baseListSearchSchema } from './search'
+import {
+  baseListSearchSchema,
+  createListSearchSchema,
+  kembaliSearchSchema,
+} from './search'
 
 export const stockEntriesListSearchSchema = baseListSearchSchema
 export type StockEntriesListSearch = v.InferOutput<
   typeof stockEntriesListSearchSchema
+>
+
+export const stockEntriesRouteSearchSchema = createListSearchSchema({
+  kembali: kembaliSearchSchema,
+})
+export type StockEntriesRouteSearch = v.InferOutput<
+  typeof stockEntriesRouteSearchSchema
 >
 
 function isValidIsoDate(value: string): boolean {

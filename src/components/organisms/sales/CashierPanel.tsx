@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from 'react'
 import type { RefObject } from 'react'
+import { Link } from '@tanstack/react-router'
 import {
   AlertCircle,
   Banknote,
@@ -528,16 +529,26 @@ export function CashierPanel({ sectionRef }: CashierPanelProps) {
           {products.length === 0 ? (
             <div
               role="status"
-              className="alert alert-warning alert-soft flex items-start gap-2.5 text-sm"
+              className="alert alert-warning alert-soft flex flex-col items-start gap-3 text-sm sm:flex-row sm:items-center sm:justify-between"
             >
-              <AlertCircle
-                className="mt-0.5 size-4 shrink-0"
-                aria-hidden="true"
-              />
-              <span>
-                Belum ada barang aktif di daftar. Tambahkan barang terlebih
-                dahulu di menu <strong>Data Barang</strong>.
-              </span>
+              <div className="flex items-start gap-2.5">
+                <AlertCircle
+                  className="mt-0.5 size-4 shrink-0"
+                  aria-hidden="true"
+                />
+                <span>
+                  Belum ada barang aktif di daftar. Tambahkan barang terlebih
+                  dahulu di menu <strong>Data Barang</strong>.
+                </span>
+              </div>
+              <Link
+                to="/barang"
+                search={{ aksi: 'tambah', kembali: '/kasir' }}
+                className="btn btn-primary btn-sm min-h-9 shrink-0 gap-1.5"
+              >
+                <Plus className="size-4 shrink-0" aria-hidden="true" />
+                <span>Tambah Barang</span>
+              </Link>
             </div>
           ) : (
             <div className="space-y-3">
