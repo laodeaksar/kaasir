@@ -69,7 +69,7 @@ export function Modal({
     >
       <div
         className={cn(
-          'modal-box border border-base-300 bg-base-100 text-base-content p-5 sm:p-6 max-h-[90svh] overflow-y-auto',
+          'modal-box border border-base-300 bg-base-100 text-base-content p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:p-6 sm:pb-6 max-h-[90svh] overflow-y-auto',
           alwaysCenter ? 'w-[calc(100%-2rem)] max-w-md' : 'w-full',
           !alwaysCenter && sizeClasses[size],
           className,
