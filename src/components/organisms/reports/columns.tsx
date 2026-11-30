@@ -7,6 +7,7 @@ import {
 import type { DataTableColumnDef } from '@/components/organisms/data-table'
 import { cn } from '@/lib/cn'
 import { formatNumber } from '@/lib/format'
+import { formatQuantity } from '@/lib/products'
 import type {
   BestSellerRow,
   CurrentStockRow,
@@ -38,12 +39,19 @@ export function createBestSellerColumns(): Array<
         align: 'right',
         mobileRole: 'primary',
       },
-      cell: (info) => (
-        <QuantityUnitCell
-          value={info.getValue()}
-          unit={info.row.original.unit}
-        />
-      ),
+      cell: (info) => {
+        const row = info.row.original
+        return (
+          <div className="text-right">
+            <QuantityUnitCell value={info.getValue()} unit={row.unit} />
+            {row.unit !== row.baseUnit && (
+              <p className="text-xs text-base-content/65 tabular-nums">
+                = {formatQuantity(row.totalBaseQuantity)} {row.baseUnit}
+              </p>
+            )}
+          </div>
+        )
+      },
     }),
     bestSellerHelper.accessor('transactionCount', {
       header: 'Jumlah Transaksi',
@@ -93,12 +101,19 @@ export function createStockInColumns(): Array<
         align: 'right',
         mobileRole: 'primary',
       },
-      cell: (info) => (
-        <QuantityUnitCell
-          value={info.getValue()}
-          unit={info.row.original.unit}
-        />
-      ),
+      cell: (info) => {
+        const row = info.row.original
+        return (
+          <div className="text-right">
+            <QuantityUnitCell value={info.getValue()} unit={row.unit} />
+            {row.unit !== row.baseUnit && (
+              <p className="text-xs text-base-content/65 tabular-nums">
+                = {formatQuantity(row.totalBaseQuantity)} {row.baseUnit}
+              </p>
+            )}
+          </div>
+        )
+      },
     }),
     stockInHelper.accessor('entryCount', {
       header: 'Frekuensi Catat',

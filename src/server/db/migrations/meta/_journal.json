@@ -8,6 +8,13 @@
       "when": 1795933854448,
       "tag": "0000_tearful_ulik",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796032708764,
+      "tag": "0001_two_tier_products",
+      "breakpoints": true
     }
   ]
 }

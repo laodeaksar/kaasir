@@ -15,7 +15,9 @@ import { Skeleton } from '@/components/atoms/Skeleton'
 import { EmptyState } from '@/components/molecules/EmptyState'
 import { EntityFormShell } from '@/components/molecules/EntityFormShell'
 import {
+  CreatableSelectField,
   DateField,
+  KarungMultiInputField,
   NumberField,
   PasswordField,
   PhoneField,
@@ -23,7 +25,12 @@ import {
   SelectField,
   TextField,
 } from '@/components/molecules/FormFields'
-import type { SelectOption } from '@/components/molecules/FormFields'
+import type {
+  CreatableSelectOption,
+  KarungCreateRowValue,
+  KarungStockEntryRowValue,
+  SelectOption,
+} from '@/components/molecules/FormFields'
 import { HeaderButton } from '@/components/molecules/HeaderButton'
 import { PageHeader } from '@/components/molecules/PageHeader'
 import { Modal } from '@/components/organisms/Modal'
@@ -213,6 +220,31 @@ function UjiKomponenContent() {
     barang: null,
   })
   const [lastSubmittedInfo, setLastSubmittedInfo] = useState<string | null>(null)
+  const [demoSelectedNameId, setDemoSelectedNameId] = useState('pn-beras')
+  const [demoCreatedName, setDemoCreatedName] = useState('')
+  const [demoKarungCreateRows, setDemoKarungCreateRows] = useState<
+    Array<KarungCreateRowValue>
+  >([
+    { size: 50, sellPrice: 675000, initialStock: 3 },
+    { size: 25, sellPrice: 340000, initialStock: 2 },
+    { size: 10, sellPrice: null, initialStock: null },
+    { size: 5, sellPrice: null, initialStock: null },
+  ])
+  const [demoKarungEntryRows, setDemoKarungEntryRows] = useState<
+    Array<KarungStockEntryRowValue>
+  >([
+    { productId: 'k-50', size: 50, quantity: 3 },
+    { productId: 'k-25', size: 25, quantity: 2 },
+  ])
+
+  const demoProductNameOptions: ReadonlyArray<CreatableSelectOption> = useMemo(
+    () => [
+      { value: 'pn-beras', label: 'Beras Medium', meta: 'Satuan dasar: kg · Stok: 150 kg' },
+      { value: 'pn-telur', label: 'Telur Ayam', meta: 'Satuan dasar: butir · Stok: 120 butir' },
+      { value: 'pn-mie', label: 'Mie Instan', meta: 'Satuan dasar: pcs · Stok: 36 pcs' },
+    ],
+    [],
+  )
 
   const confirm = useConfirm()
 
@@ -632,6 +664,61 @@ function UjiKomponenContent() {
                 Catat Barang Masuk
               </Button>
             }
+          />
+        </div>
+      </section>
+
+      {/* 6. Pilihan dengan Fungsi Tambah & Multi Input Karung */}
+      <section className="rounded-box border border-base-300 bg-base-100 p-5 space-y-5">
+        <div>
+          <h2 className="text-base font-bold text-base-content">
+            6. Pilihan Nama Barang (Creatable) & Multi Input Ukuran Karung
+          </h2>
+          <p className="text-xs text-base-content/70 mt-0.5">
+            Komponen form reusable untuk model barang dua tingkat: pilih/tambah nama barang serta multi input ukuran karung untuk Tambah Barang dan Barang Masuk.
+          </p>
+        </div>
+
+        <div className="max-w-lg">
+          <CreatableSelectField
+            label="Nama Barang (Pilihan dengan Fungsi Tambah)"
+            options={demoProductNameOptions}
+            selectedValue={demoSelectedNameId}
+            createdLabel={demoCreatedName}
+            hint={
+              demoSelectedNameId
+                ? `Terpilih ID: ${demoSelectedNameId}`
+                : demoCreatedName
+                  ? `Nama baru akan dibuat: "${demoCreatedName}"`
+                  : 'Ketik nama baru (mis. Gula Pasir) untuk menguji tombol tambah.'
+            }
+            onSelectExisting={(val) => {
+              setDemoSelectedNameId(val)
+              setDemoCreatedName('')
+            }}
+            onCreateNew={(name) => {
+              setDemoSelectedNameId('')
+              setDemoCreatedName(name)
+            }}
+            onClear={() => {
+              setDemoSelectedNameId('')
+              setDemoCreatedName('')
+            }}
+          />
+        </div>
+
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+          <KarungMultiInputField
+            mode="create-product"
+            label="Multi Input Karung — Mode Tambah Barang"
+            rows={demoKarungCreateRows}
+            onChange={setDemoKarungCreateRows}
+          />
+          <KarungMultiInputField
+            mode="stock-entry"
+            label="Multi Input Karung — Mode Barang Masuk"
+            rows={demoKarungEntryRows}
+            onChange={setDemoKarungEntryRows}
           />
         </div>
       </section>

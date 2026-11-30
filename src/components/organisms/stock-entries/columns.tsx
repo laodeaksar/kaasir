@@ -1,9 +1,9 @@
 import {
   DateCell,
-  QuantityUnitCell,
   createDataTableColumnHelper,
 } from '@/components/organisms/data-table'
 import type { DataTableColumnDef } from '@/components/organisms/data-table'
+import { formatQuantity, formatQuantityWithType } from '@/lib/products'
 import type { StockEntryItem } from '@/queries/stock-entries'
 
 const columnHelper = createDataTableColumnHelper<StockEntryItem>()
@@ -12,8 +12,8 @@ export function createStockEntryColumns(): Array<
   DataTableColumnDef<StockEntryItem>
 > {
   return [
-    columnHelper.accessor('productName', {
-      header: 'Nama Barang',
+    columnHelper.accessor('productLabel', {
+      header: 'Barang',
       meta: {
         mobileRole: 'title',
       },
@@ -29,14 +29,38 @@ export function createStockEntryColumns(): Array<
         align: 'right',
         mobileRole: 'primary',
       },
+      cell: (info) => {
+        const row = info.row.original
+        const hasConversion = row.contentSize > 1
+        return (
+          <div className="text-right">
+            <span className="font-semibold text-success tabular-nums">
+              +
+              {formatQuantityWithType(
+                row.quantity,
+                row.productType,
+                row.contentSize,
+              )}
+            </span>
+            {hasConversion && (
+              <p className="text-xs text-base-content/65 tabular-nums">
+                = +{formatQuantity(row.baseQuantity)} {row.baseUnit}
+              </p>
+            )}
+          </div>
+        )
+      },
+    }),
+    columnHelper.accessor('baseQuantity', {
+      header: 'Jumlah Dasar',
+      meta: {
+        align: 'right',
+        mobileRole: 'detail',
+        mobileLabel: 'Jumlah Dasar',
+      },
       cell: (info) => (
-        <span className="inline-flex items-center gap-0.5 font-semibold text-success">
-          <span>+</span>
-          <QuantityUnitCell
-            value={info.getValue()}
-            unit={info.row.original.productUnit}
-            className="text-success"
-          />
+        <span className="font-medium text-base-content tabular-nums">
+          +{formatQuantity(info.getValue())} {info.row.original.baseUnit}
         </span>
       ),
     }),

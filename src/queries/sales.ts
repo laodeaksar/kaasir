@@ -6,7 +6,7 @@ import {
   useQueryClient,
 } from '@tanstack/react-query'
 import { apiClient } from '@/lib/api-client'
-import type { ProductUnit } from '@/validators/products'
+import type { BaseUnit, ProductType } from '@/lib/products'
 import type {
   CreateSaleOutput,
   PaymentStatus,
@@ -22,10 +22,15 @@ export const salesKeys = {
 }
 
 export interface SaleHistoryLineItem {
+  productLabel: string
   productName: string
-  unit: ProductUnit
+  productType: ProductType
+  contentSize: number
+  baseUnit: BaseUnit
   quantity: number
+  baseQuantity: number
   unitPrice: number
+  subtotal: number
 }
 
 export interface SaleHistoryItem {

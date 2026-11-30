@@ -1,43 +1,57 @@
-import { Pencil, Trash2 } from 'lucide-react'
+import { Pencil, Power, Trash2 } from 'lucide-react'
 import { Badge } from '@/components/atoms/Badge'
 import { Button } from '@/components/atoms/Button'
 import {
-  QuantityUnitCell,
   RowActionsCell,
   RupiahCell,
+  StatusBadgeCell,
   createDataTableColumnHelper,
 } from '@/components/organisms/data-table'
 import type { DataTableColumnDef } from '@/components/organisms/data-table'
+import { formatQuantity } from '@/lib/products'
 import type { ProductItem } from '@/queries/products'
 
 const columnHelper = createDataTableColumnHelper<ProductItem>()
 
 export interface ProductColumnsHandlers {
   onEdit: (product: ProductItem) => void
+  onToggleStatus: (product: ProductItem) => void
   onDelete: (product: ProductItem) => void
 }
 
 export function createProductColumns({
   onEdit,
+  onToggleStatus,
   onDelete,
 }: ProductColumnsHandlers): Array<DataTableColumnDef<ProductItem>> {
   return [
-    columnHelper.accessor('name', {
-      header: 'Nama Barang',
+    columnHelper.accessor('label', {
+      header: 'Barang',
       meta: {
         mobileRole: 'title',
       },
-      cell: (info) => (
-        <span className="font-semibold text-base-content">
-          {info.getValue()}
-        </span>
-      ),
+      cell: (info) => {
+        const product = info.row.original
+        return (
+          <div className="space-y-0.5">
+            <span
+              className={
+                product.isActive
+                  ? 'font-semibold text-base-content'
+                  : 'font-semibold text-base-content/55 line-through'
+              }
+            >
+              {info.getValue()}
+            </span>
+          </div>
+        )
+      },
     }),
-    columnHelper.accessor('unit', {
-      header: 'Satuan',
+    columnHelper.accessor('type', {
+      header: 'Jenis',
       meta: {
         mobileRole: 'detail',
-        mobileLabel: 'Satuan',
+        mobileLabel: 'Jenis',
       },
       cell: (info) => <Badge tone="neutral">{info.getValue()}</Badge>,
     }),
@@ -50,17 +64,32 @@ export function createProductColumns({
       cell: (info) => <RupiahCell value={info.getValue()} />,
     }),
     columnHelper.accessor('stock', {
-      header: 'Stok Saat Ini',
+      header: 'Stok (Satuan Dasar)',
       meta: {
         align: 'right',
         mobileRole: 'detail',
-        mobileLabel: 'Stok Saat Ini',
+        mobileLabel: 'Stok Tersedia',
+      },
+      cell: (info) => {
+        const product = info.row.original
+        return (
+          <span className="inline-flex items-baseline gap-1 font-medium tabular-nums text-base-content">
+            <span>{formatQuantity(info.getValue())}</span>
+            <span className="text-xs text-base-content/65">
+              {product.baseUnit}
+            </span>
+          </span>
+        )
+      },
+    }),
+    columnHelper.accessor('isActive', {
+      header: 'Status',
+      meta: {
+        mobileRole: 'detail',
+        mobileLabel: 'Status',
       },
       cell: (info) => (
-        <QuantityUnitCell
-          value={info.getValue()}
-          unit={info.row.original.unit}
-        />
+        <StatusBadgeCell status={info.getValue() ? 'aktif' : 'nonaktif'} />
       ),
     }),
     columnHelper.display({
@@ -79,7 +108,7 @@ export function createProductColumns({
               variant="ghost"
               size="sm"
               onClick={() => onEdit(product)}
-              aria-label={`Ubah ${product.name}`}
+              aria-label={`Ubah ${product.label}`}
               className="min-h-9 px-2.5"
             >
               <Pencil className="size-4 shrink-0" aria-hidden="true" />
@@ -89,13 +118,36 @@ export function createProductColumns({
               type="button"
               variant="ghost"
               size="sm"
-              onClick={() => onDelete(product)}
-              aria-label={`Hapus ${product.name}`}
-              className="min-h-9 px-2.5 text-error hover:bg-error/10"
+              onClick={() => onToggleStatus(product)}
+              aria-label={
+                product.isActive
+                  ? `Nonaktifkan ${product.label}`
+                  : `Aktifkan ${product.label}`
+              }
+              className={
+                product.isActive
+                  ? 'min-h-9 px-2.5 text-warning hover:bg-warning/10'
+                  : 'min-h-9 px-2.5 text-success hover:bg-success/10'
+              }
             >
-              <Trash2 className="size-4 shrink-0" aria-hidden="true" />
-              <span className="hidden sm:inline">Hapus</span>
+              <Power className="size-4 shrink-0" aria-hidden="true" />
+              <span className="hidden sm:inline">
+                {product.isActive ? 'Nonaktifkan' : 'Aktifkan'}
+              </span>
             </Button>
+            {!product.hasHistory && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => onDelete(product)}
+                aria-label={`Hapus ${product.label}`}
+                className="min-h-9 px-2.5 text-error hover:bg-error/10"
+              >
+                <Trash2 className="size-4 shrink-0" aria-hidden="true" />
+                <span className="hidden sm:inline">Hapus</span>
+              </Button>
+            )}
           </RowActionsCell>
         )
       },

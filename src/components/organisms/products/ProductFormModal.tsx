@@ -1,52 +1,107 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useForm } from '@tanstack/react-form'
-import { Info } from 'lucide-react'
+import { Info, Lock } from 'lucide-react'
 import { EntityFormShell } from '@/components/molecules/EntityFormShell'
 import {
+  CreatableSelectField,
+  KarungMultiInputField,
+  NumberField,
   RupiahField,
   SelectField,
-  TextField,
+} from '@/components/molecules/FormFields'
+import type {
+  CreatableSelectOption,
+  KarungCreateRowValue,
+  SelectOption,
 } from '@/components/molecules/FormFields'
 import { Modal } from '@/components/organisms/Modal'
 import { getErrorMessage, isApiError } from '@/lib/api-client'
 import type { FieldErrors } from '@/lib/api-client'
-import { formatNumber } from '@/lib/format'
+import {
+  KARUNG_SIZES,
+  calculateBaseQuantity,
+  formatConversionHint,
+  formatConversionPreview,
+  formatQuantity,
+  getAllowedTypesForBaseUnit,
+  getBaseUnitForType,
+  isCustomContentType,
+  isDecimalAllowedForType,
+  isKarungType,
+} from '@/lib/products'
+import type { ProductType } from '@/lib/products'
 import {
   useCreateProductMutation,
+  useProductNamesQuery,
   useUpdateProductMutation,
 } from '@/queries/products'
-import type { ProductItem } from '@/queries/products'
+import type { ProductItem, ProductNameItem } from '@/queries/products'
 import {
-  PRODUCT_UNIT_OPTIONS,
-  productFormSchema,
+  PRODUCT_TYPE_OPTIONS,
+  createProductSchema,
+  updateProductSchema,
 } from '@/validators/products'
-import type { ProductFormInput, ProductUnit } from '@/validators/products'
+import type {
+  CreateProductInput,
+  UpdateProductInput,
+} from '@/validators/products'
+
+const EMPTY_PRODUCT_NAMES: ReadonlyArray<ProductNameItem> = []
+
+const KARUNG_SIZE_SELECT_OPTIONS: ReadonlyArray<SelectOption> =
+  KARUNG_SIZES.map((size) => ({
+    value: String(size),
+    label: `${size} kg (1 karung = ${size} kg)`,
+  }))
+
+function createEmptyKarungRows(): Array<KarungCreateRowValue> {
+  return KARUNG_SIZES.map((size) => ({
+    size,
+    sellPrice: null,
+    initialStock: null,
+  }))
+}
+
+export interface ProductFormCreatedResult {
+  productNameId: string
+  productName: string
+  firstProductId?: string
+  createdCount: number
+  isKarung: boolean
+}
 
 export interface ProductFormModalProps {
   open: boolean
   onClose: () => void
   editingProduct: ProductItem | null
-  onSuccess: (message: string, product: ProductItem) => void
+  onSuccess: (message: string, result?: ProductFormCreatedResult) => void
 }
 
-interface ProductFormContentProps {
-  editingProduct: ProductItem | null
+interface CreateProductFormContentProps {
   onClose: () => void
-  onSuccess: (message: string, product: ProductItem) => void
+  onSuccess: (message: string, result?: ProductFormCreatedResult) => void
 }
 
-function ProductFormContent({
-  editingProduct,
+function CreateProductFormContent({
   onClose,
   onSuccess,
-}: ProductFormContentProps) {
-  const isEdit = editingProduct !== null
+}: CreateProductFormContentProps) {
+  const productNamesQuery = useProductNamesQuery()
   const createMutation = useCreateProductMutation()
-  const updateMutation = useUpdateProductMutation()
   const [formError, setFormError] = useState<string | null>(null)
   const [serverFieldErrors, setServerFieldErrors] = useState<FieldErrors>({})
 
-  const isSubmitting = createMutation.isPending || updateMutation.isPending
+  const productNames = productNamesQuery.data ?? EMPTY_PRODUCT_NAMES
+
+  const productNameOptions: ReadonlyArray<CreatableSelectOption> = useMemo(
+    () =>
+      productNames.map((pn) => ({
+        value: pn.id,
+        label: pn.name,
+        meta: `Satuan dasar: ${pn.baseUnit} · Stok: ${formatQuantity(pn.stock)} ${pn.baseUnit}`,
+      })),
+    [productNames],
+  )
 
   const clearFieldError = (fieldName: string) => {
     if (serverFieldErrors[fieldName]) {
@@ -58,41 +113,54 @@ function ProductFormContent({
     }
   }
 
+  const defaultCreateValues: CreateProductInput = {
+    productNameId: '',
+    newProductName: '',
+    type: '',
+    contentSize: null,
+    sellPrice: null,
+    initialStock: null,
+    karungRows: createEmptyKarungRows(),
+  }
+
   const form = useForm({
-    defaultValues: {
-      name: editingProduct?.name ?? '',
-      unit: editingProduct?.unit ?? '',
-      sellPrice: editingProduct ? editingProduct.sellPrice : null,
-    } satisfies ProductFormInput,
+    defaultValues: defaultCreateValues,
     validators: {
-      onSubmit: productFormSchema,
+      onSubmit: createProductSchema,
     },
     onSubmit: async ({ value }) => {
       setFormError(null)
       setServerFieldErrors({})
 
-      const payload = {
-        name: value.name.trim(),
-        unit: value.unit as ProductUnit,
-        sellPrice: value.sellPrice as number,
-      }
-
       try {
-        if (isEdit) {
-          const res = await updateMutation.mutateAsync({
-            id: editingProduct.id,
-            payload,
-          })
-          onSuccess(`Barang "${res.data.name}" berhasil diperbarui.`, res.data)
-          onClose()
-          return
-        }
+        const res = await createMutation.mutateAsync({
+          productNameId: value.productNameId,
+          newProductName: value.newProductName.trim(),
+          type: value.type,
+          contentSize: value.contentSize,
+          sellPrice: value.sellPrice,
+          initialStock: value.initialStock,
+          karungRows: value.karungRows,
+        })
 
-        const res = await createMutation.mutateAsync(payload)
-        onSuccess(
-          `Barang "${res.data.name}" berhasil ditambahkan dengan stok awal 0 ${res.data.unit}.`,
-          res.data,
-        )
+        const created = res.data
+        const stockNote =
+          created.totalBaseQuantityAdded > 0
+            ? ` Stok awal +${formatQuantity(created.totalBaseQuantityAdded)} ${created.baseUnit} tercatat sebagai barang masuk hari ini.`
+            : ''
+
+        const msg =
+          created.createdCount > 1
+            ? `${created.createdCount} ukuran karung "${created.productName}" berhasil ditambahkan.${stockNote}`
+            : `Barang "${created.products[0]?.label ?? created.productName}" berhasil ditambahkan.${stockNote}`
+
+        onSuccess(msg, {
+          productNameId: created.productNameId,
+          productName: created.productName,
+          firstProductId: created.products[0]?.id,
+          createdCount: created.createdCount,
+          isKarung: isKarungType(value.type as ProductType),
+        })
         onClose()
       } catch (error) {
         if (isApiError(error)) {
@@ -107,100 +175,651 @@ function ProductFormContent({
 
   return (
     <EntityFormShell
-      mode={isEdit ? 'edit' : 'create'}
+      mode="create"
       onSubmit={() => form.handleSubmit()}
       onCancel={onClose}
-      isSubmitting={isSubmitting}
-      submitLabel={isEdit ? 'Simpan Perubahan' : 'Tambah Barang'}
+      isSubmitting={createMutation.isPending}
+      submitLabel="Simpan Barang"
       formError={formError}
     >
-      <form.Field name="name">
-        {(field) => (
-          <TextField
-            field={{
-              name: field.name,
-              state: field.state,
-              handleBlur: field.handleBlur,
-              handleChange: (val) => {
-                clearFieldError('name')
-                field.handleChange(val)
-              },
-            }}
-            label="Nama Barang"
-            placeholder="Contoh: Beras Medium Karung 25 kg atau Telur Ayam Rak"
-            hint="Setiap ukuran karung beras (50, 25, 10, 5 kg) serta telur rak dan butir dicatat sebagai barang terpisah."
-            required
-            disabled={isSubmitting}
-            maxLength={120}
-            error={serverFieldErrors.name}
-          />
-        )}
-      </form.Field>
+      <form.Subscribe
+        selector={(state) => ({
+          productNameId: state.values.productNameId,
+          newProductName: state.values.newProductName,
+          type: state.values.type,
+          contentSize: state.values.contentSize,
+          initialStock: state.values.initialStock,
+          karungRows: state.values.karungRows,
+        })}
+      >
+        {({
+          productNameId,
+          newProductName,
+          type,
+          contentSize,
+          initialStock,
+          karungRows,
+        }) => {
+          const selectedName =
+            productNames.find((pn) => pn.id === productNameId) ?? null
+          const allowedTypes = selectedName
+            ? getAllowedTypesForBaseUnit(selectedName.baseUnit)
+            : null
 
-      <form.Field name="unit">
-        {(field) => (
-          <SelectField
-            field={{
-              name: field.name,
-              state: field.state,
-              handleBlur: field.handleBlur,
-              handleChange: (val) => {
-                clearFieldError('unit')
-                field.handleChange(val)
-              },
-            }}
-            label="Satuan"
-            placeholder="Pilih satuan barang..."
-            options={PRODUCT_UNIT_OPTIONS}
-            hint="Tidak ada konversi otomatis antar satuan (misalnya karung ke kg atau rak ke butir)."
-            required
-            disabled={isSubmitting}
-            error={serverFieldErrors.unit}
-          />
-        )}
-      </form.Field>
+          const typeOptions: ReadonlyArray<SelectOption> =
+            PRODUCT_TYPE_OPTIONS.map((opt) => ({
+              value: opt.value,
+              label:
+                allowedTypes && !allowedTypes.includes(opt.value)
+                  ? `${opt.label} (tidak cocok dengan ${selectedName?.baseUnit})`
+                  : opt.label,
+              disabled: allowedTypes
+                ? !allowedTypes.includes(opt.value)
+                : false,
+            }))
 
-      <form.Field name="sellPrice">
-        {(field) => (
-          <RupiahField
-            field={{
-              name: field.name,
-              state: field.state,
-              handleBlur: field.handleBlur,
-              handleChange: (val) => {
-                clearFieldError('sellPrice')
-                field.handleChange(val)
-              },
-            }}
-            label="Harga Jual"
-            placeholder="Contoh: 15.000"
-            hint="Isi bilangan bulat dalam rupiah."
-            required
-            disabled={isSubmitting}
-            error={serverFieldErrors.sellPrice}
-          />
-        )}
-      </form.Field>
+          const currentType = type as ProductType | ''
+          const showDusOrRak =
+            currentType !== '' && isCustomContentType(currentType)
+          const showKarung = currentType !== '' && isKarungType(currentType)
+          const showBasic =
+            currentType !== '' && !showDusOrRak && !showKarung
+
+          const currentBaseUnit =
+            currentType !== '' ? getBaseUnitForType(currentType) : null
+
+          const effectiveContentSize = showDusOrRak
+            ? (contentSize ?? 0)
+            : currentType !== ''
+              ? 1
+              : 0
+
+          const showConversionBox =
+            currentType !== '' &&
+            !showKarung &&
+            initialStock !== null &&
+            initialStock > 0 &&
+            effectiveContentSize > 0
+
+          return (
+            <>
+              <CreatableSelectField
+                label="Nama Barang"
+                placeholder="Pilih nama yang ada atau ketik nama baru..."
+                required
+                disabled={createMutation.isPending}
+                options={productNameOptions}
+                selectedValue={productNameId}
+                createdLabel={newProductName}
+                hint={
+                  selectedName
+                    ? `Stok gabung saat ini: ${formatQuantity(selectedName.stock)} ${selectedName.baseUnit}. Hanya jenis bersatuan dasar ${selectedName.baseUnit} yang dapat dipilih.`
+                    : 'Ketik nama baru (mis. Beras Medium, Telur Ayam, Mie Instan) untuk menambahkannya sekaligus.'
+                }
+                error={
+                  serverFieldErrors.productNameId ??
+                  serverFieldErrors.newProductName
+                }
+                onSelectExisting={(nextId) => {
+                  clearFieldError('productNameId')
+                  clearFieldError('newProductName')
+                  clearFieldError('type')
+                  form.setFieldValue('productNameId', nextId)
+                  form.setFieldValue('newProductName', '')
+
+                  const matched = productNames.find((pn) => pn.id === nextId)
+                  if (matched && currentType) {
+                    const allowed = getAllowedTypesForBaseUnit(matched.baseUnit)
+                    if (!allowed.includes(currentType)) {
+                      form.setFieldValue('type', '')
+                      form.setFieldValue('contentSize', null)
+                      form.setFieldValue('sellPrice', null)
+                      form.setFieldValue('initialStock', null)
+                      form.setFieldValue('karungRows', createEmptyKarungRows())
+                    }
+                  }
+                }}
+                onCreateNew={(nextName) => {
+                  clearFieldError('productNameId')
+                  clearFieldError('newProductName')
+                  form.setFieldValue('productNameId', '')
+                  form.setFieldValue('newProductName', nextName)
+                }}
+                onClear={() => {
+                  clearFieldError('productNameId')
+                  clearFieldError('newProductName')
+                  form.setFieldValue('productNameId', '')
+                  form.setFieldValue('newProductName', '')
+                }}
+              />
+
+              <form.Field name="type">
+                {(field) => (
+                  <SelectField
+                    field={{
+                      name: field.name,
+                      state: field.state,
+                      handleBlur: field.handleBlur,
+                      handleChange: (val) => {
+                        clearFieldError('type')
+                        clearFieldError('contentSize')
+                        clearFieldError('sellPrice')
+                        clearFieldError('initialStock')
+                        clearFieldError('karungRows')
+                        field.handleChange(val)
+                        // Kosongkan isian yang tidak relevan saat jenis berganti (ARCHITECTURE 8.5)
+                        form.setFieldValue('contentSize', null)
+                        form.setFieldValue('sellPrice', null)
+                        form.setFieldValue('initialStock', null)
+                        form.setFieldValue(
+                          'karungRows',
+                          createEmptyKarungRows(),
+                        )
+                      },
+                    }}
+                    label="Jenis Barang"
+                    placeholder="Pilih jenis barang..."
+                    options={typeOptions}
+                    hint={
+                      currentType
+                        ? `Satuan dasar: ${currentBaseUnit}. Stok akan digabung berdasarkan nama barang dalam satuan ${currentBaseUnit}.`
+                        : 'Pilih salah satu dari 6 jenis: pcs, butir, kg, dus, rak, atau karung.'
+                    }
+                    required
+                    disabled={createMutation.isPending}
+                    error={serverFieldErrors.type}
+                  />
+                )}
+              </form.Field>
+
+              {showDusOrRak && (
+                <div className="space-y-4 rounded-box border border-base-300 bg-base-200/35 p-3.5">
+                  <form.Field name="contentSize">
+                    {(field) => (
+                      <NumberField
+                        field={{
+                          name: field.name,
+                          state: field.state,
+                          handleBlur: field.handleBlur,
+                          handleChange: (val) => {
+                            clearFieldError('contentSize')
+                            field.handleChange(val)
+                          },
+                        }}
+                        label={
+                          currentType === 'dus'
+                            ? 'Isi per Dus'
+                            : 'Isi per Rak'
+                        }
+                        placeholder={
+                          currentType === 'dus' ? 'Contoh: 12' : 'Contoh: 30'
+                        }
+                        min={1}
+                        step={1}
+                        unit={currentType === 'dus' ? 'pcs' : 'butir'}
+                        hint={
+                          contentSize && contentSize > 0
+                            ? formatConversionHint(currentType, contentSize)
+                            : currentType === 'dus'
+                              ? 'Jumlah pcs di dalam 1 dus (bilangan bulat).'
+                              : 'Jumlah butir di dalam 1 rak (bilangan bulat).'
+                        }
+                        required
+                        disabled={createMutation.isPending}
+                        error={serverFieldErrors.contentSize}
+                      />
+                    )}
+                  </form.Field>
+
+                  <form.Field name="sellPrice">
+                    {(field) => (
+                      <RupiahField
+                        field={{
+                          name: field.name,
+                          state: field.state,
+                          handleBlur: field.handleBlur,
+                          handleChange: (val) => {
+                            clearFieldError('sellPrice')
+                            field.handleChange(val)
+                          },
+                        }}
+                        label={`Harga Jual per ${currentType}`}
+                        placeholder="Contoh: 45.000"
+                        hint="Isi bilangan bulat dalam rupiah."
+                        required
+                        disabled={createMutation.isPending}
+                        error={serverFieldErrors.sellPrice}
+                      />
+                    )}
+                  </form.Field>
+
+                  <form.Field name="initialStock">
+                    {(field) => (
+                      <NumberField
+                        field={{
+                          name: field.name,
+                          state: field.state,
+                          handleBlur: field.handleBlur,
+                          handleChange: (val) => {
+                            clearFieldError('initialStock')
+                            field.handleChange(val)
+                          },
+                        }}
+                        label={`Jumlah ${currentType === 'dus' ? 'Dus' : 'Rak'} (Stok Awal)`}
+                        placeholder="0"
+                        min={0}
+                        step={1}
+                        unit={currentType}
+                        optional
+                        validator={false}
+                        hint="Boleh dikosongkan atau diisi 0 jika belum ada stok awal."
+                        disabled={createMutation.isPending}
+                        error={serverFieldErrors.initialStock}
+                      />
+                    )}
+                  </form.Field>
+                </div>
+              )}
+
+              {showBasic && (
+                <div className="space-y-4">
+                  <form.Field name="sellPrice">
+                    {(field) => (
+                      <RupiahField
+                        field={{
+                          name: field.name,
+                          state: field.state,
+                          handleBlur: field.handleBlur,
+                          handleChange: (val) => {
+                            clearFieldError('sellPrice')
+                            field.handleChange(val)
+                          },
+                        }}
+                        label={`Harga Jual per ${currentType}`}
+                        placeholder="Contoh: 15.000"
+                        hint="Isi bilangan bulat dalam rupiah."
+                        required
+                        disabled={createMutation.isPending}
+                        error={serverFieldErrors.sellPrice}
+                      />
+                    )}
+                  </form.Field>
+
+                  <form.Field name="initialStock">
+                    {(field) => (
+                      <NumberField
+                        field={{
+                          name: field.name,
+                          state: field.state,
+                          handleBlur: field.handleBlur,
+                          handleChange: (val) => {
+                            clearFieldError('initialStock')
+                            field.handleChange(val)
+                          },
+                        }}
+                        label={`Jumlah Stok Awal (${currentType})`}
+                        placeholder="0"
+                        min={0}
+                        step={
+                          isDecimalAllowedForType(currentType) ? 0.1 : 1
+                        }
+                        unit={currentType}
+                        optional
+                        validator={false}
+                        hint={
+                          currentType === 'kg'
+                            ? 'Boleh 0 atau angka desimal 1 angka di belakang koma (mis. 0,5 kg).'
+                            : 'Boleh dikosongkan atau diisi 0 jika belum ada stok awal.'
+                        }
+                        disabled={createMutation.isPending}
+                        error={serverFieldErrors.initialStock}
+                      />
+                    )}
+                  </form.Field>
+                </div>
+              )}
+
+              {showKarung && (
+                <form.Field name="karungRows">
+                  {(field) => (
+                    <KarungMultiInputField
+                      mode="create-product"
+                      rows={karungRows as ReadonlyArray<KarungCreateRowValue>}
+                      existingSizes={selectedName?.existingKarungSizes}
+                      disabled={createMutation.isPending}
+                      error={
+                        serverFieldErrors.karungRows ??
+                        (field.state.meta.errors[0]
+                          ? String(
+                              typeof field.state.meta.errors[0] === 'object' &&
+                                field.state.meta.errors[0] !== null &&
+                                'message' in field.state.meta.errors[0]
+                                ? (
+                                    field.state.meta.errors[0] as {
+                                      message: string
+                                    }
+                                  ).message
+                                : field.state.meta.errors[0],
+                            )
+                          : undefined)
+                      }
+                      onChange={(nextRows) => {
+                        clearFieldError('karungRows')
+                        field.handleChange(nextRows)
+                      }}
+                    />
+                  )}
+                </form.Field>
+              )}
+
+              {showConversionBox && (
+                <div
+                  role="status"
+                  className="alert alert-info alert-soft flex items-start gap-2.5 text-xs sm:text-sm"
+                >
+                  <Info
+                    className="mt-0.5 size-4 shrink-0"
+                    aria-hidden="true"
+                  />
+                  <div>
+                    <p className="font-semibold tabular-nums">
+                      Konversi stok awal:{' '}
+                      {formatConversionPreview(
+                        initialStock,
+                        currentType,
+                        effectiveContentSize,
+                      )}
+                    </p>
+                    <p className="text-xs opacity-85 mt-0.5">
+                      Stok awal sebesar{' '}
+                      {formatQuantity(
+                        calculateBaseQuantity(
+                          initialStock,
+                          effectiveContentSize,
+                        ),
+                      )}{' '}
+                      {currentBaseUnit} akan dicatat otomatis sebagai barang
+                      masuk bertanggal hari ini.
+                    </p>
+                  </div>
+                </div>
+              )}
+            </>
+          )
+        }}
+      </form.Subscribe>
+    </EntityFormShell>
+  )
+}
+
+interface EditProductFormContentProps {
+  editingProduct: ProductItem
+  onClose: () => void
+  onSuccess: (message: string) => void
+}
+
+function EditProductFormContent({
+  editingProduct,
+  onClose,
+  onSuccess,
+}: EditProductFormContentProps) {
+  const updateMutation = useUpdateProductMutation()
+  const [formError, setFormError] = useState<string | null>(null)
+  const [serverFieldErrors, setServerFieldErrors] = useState<FieldErrors>({})
+
+  const structureLocked = editingProduct.hasHistory
+
+  const clearFieldError = (fieldName: string) => {
+    if (serverFieldErrors[fieldName]) {
+      setServerFieldErrors((prev) => {
+        const next = { ...prev }
+        delete next[fieldName]
+        return next
+      })
+    }
+  }
+
+  const defaultEditValues: UpdateProductInput = {
+    type: editingProduct.type,
+    contentSize: editingProduct.contentSize,
+    sellPrice: editingProduct.sellPrice,
+  }
+
+  const form = useForm({
+    defaultValues: defaultEditValues,
+    validators: {
+      onSubmit: updateProductSchema,
+    },
+    onSubmit: async ({ value }) => {
+      setFormError(null)
+      setServerFieldErrors({})
+
+      const submittedType = value.type as ProductType
+      const normalizedContentSize =
+        isCustomContentType(submittedType) || isKarungType(submittedType)
+          ? value.contentSize
+          : 1
+
+      try {
+        const res = await updateMutation.mutateAsync({
+          id: editingProduct.id,
+          payload: {
+            type: submittedType,
+            contentSize: normalizedContentSize,
+            sellPrice: value.sellPrice,
+          },
+        })
+        onSuccess(`Barang "${res.data.label}" berhasil diperbarui.`)
+        onClose()
+      } catch (error) {
+        if (isApiError(error)) {
+          setServerFieldErrors(error.fieldErrors)
+          setFormError(error.message)
+          return
+        }
+        setFormError(getErrorMessage(error))
+      }
+    },
+  })
+
+  return (
+    <EntityFormShell
+      mode="edit"
+      onSubmit={() => form.handleSubmit()}
+      onCancel={onClose}
+      isSubmitting={updateMutation.isPending}
+      submitLabel="Simpan Perubahan"
+      formError={formError}
+    >
+      <div className="rounded-box border border-base-300 bg-base-200/50 p-3.5 text-sm space-y-1">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-xs font-medium text-base-content/65">
+            Nama Barang
+          </span>
+          <span className="badge badge-ghost badge-xs">
+            Stok: {formatQuantity(editingProduct.stock)}{' '}
+            {editingProduct.baseUnit}
+          </span>
+        </div>
+        <p className="font-semibold text-base-content">
+          {editingProduct.productName}
+        </p>
+        <p className="text-xs text-base-content/65">
+          Untuk mengganti nama barang secara menyeluruh, gunakan tombol{' '}
+          <strong>Kelola Nama Barang</strong> di halaman Data Barang.
+        </p>
+      </div>
+
+      {structureLocked && (
+        <div
+          role="status"
+          className="alert alert-warning alert-soft flex items-start gap-2.5 text-xs sm:text-sm"
+        >
+          <Lock className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+          <span>
+            Barang ini sudah memiliki riwayat barang masuk atau transaksi. Jenis
+            dan isi tidak dapat diubah — Anda dapat memperbarui{' '}
+            <strong>harga jual</strong>.
+          </span>
+        </div>
+      )}
+
+      <form.Subscribe
+        selector={(state) => ({
+          type: state.values.type,
+          contentSize: state.values.contentSize,
+        })}
+      >
+        {({ type, contentSize }) => {
+          const currentType = type as ProductType
+          const allowedTypes = getAllowedTypesForBaseUnit(
+            editingProduct.baseUnit,
+          )
+          const typeOptions: ReadonlyArray<SelectOption> =
+            PRODUCT_TYPE_OPTIONS.map((opt) => ({
+              value: opt.value,
+              label: opt.label,
+              disabled: !allowedTypes.includes(opt.value),
+            }))
+
+          return (
+            <>
+              <form.Field name="type">
+                {(field) => (
+                  <SelectField
+                    field={{
+                      name: field.name,
+                      state: field.state,
+                      handleBlur: field.handleBlur,
+                      handleChange: (val) => {
+                        const nextType = val as ProductType
+                        clearFieldError('type')
+                        clearFieldError('contentSize')
+                        field.handleChange(nextType)
+                        if (isKarungType(nextType)) {
+                          form.setFieldValue('contentSize', 50)
+                        } else if (isCustomContentType(nextType)) {
+                          form.setFieldValue('contentSize', null)
+                        } else {
+                          form.setFieldValue('contentSize', 1)
+                        }
+                      },
+                    }}
+                    label="Jenis Barang"
+                    options={typeOptions}
+                    hint={
+                      contentSize && contentSize > 0
+                        ? formatConversionHint(currentType, contentSize)
+                        : undefined
+                    }
+                    required
+                    disabled={updateMutation.isPending || structureLocked}
+                    error={serverFieldErrors.type}
+                  />
+                )}
+              </form.Field>
+
+              {isCustomContentType(currentType) && (
+                <form.Field name="contentSize">
+                  {(field) => (
+                    <NumberField
+                      field={{
+                        name: field.name,
+                        state: field.state,
+                        handleBlur: field.handleBlur,
+                        handleChange: (val) => {
+                          clearFieldError('contentSize')
+                          field.handleChange(val)
+                        },
+                      }}
+                      label={
+                        currentType === 'dus' ? 'Isi per Dus' : 'Isi per Rak'
+                      }
+                      min={1}
+                      step={1}
+                      unit={currentType === 'dus' ? 'pcs' : 'butir'}
+                      hint={
+                        contentSize && contentSize > 0
+                          ? formatConversionHint(currentType, contentSize)
+                          : undefined
+                      }
+                      required
+                      disabled={updateMutation.isPending || structureLocked}
+                      error={serverFieldErrors.contentSize}
+                    />
+                  )}
+                </form.Field>
+              )}
+
+              {isKarungType(currentType) && (
+                <form.Field name="contentSize">
+                  {(field) => (
+                    <SelectField
+                      field={{
+                        name: field.name,
+                        state: {
+                          ...field.state,
+                          value:
+                            field.state.value === null
+                              ? ''
+                              : String(field.state.value),
+                        },
+                        handleBlur: field.handleBlur,
+                        handleChange: (val) => {
+                          clearFieldError('contentSize')
+                          field.handleChange(val ? Number(val) : null)
+                        },
+                      }}
+                      label="Ukuran Karung"
+                      options={KARUNG_SIZE_SELECT_OPTIONS}
+                      hint={
+                        contentSize && contentSize > 0
+                          ? formatConversionHint('karung', contentSize)
+                          : undefined
+                      }
+                      required
+                      disabled={updateMutation.isPending || structureLocked}
+                      error={serverFieldErrors.contentSize}
+                    />
+                  )}
+                </form.Field>
+              )}
+
+              <form.Field name="sellPrice">
+                {(field) => (
+                  <RupiahField
+                    field={{
+                      name: field.name,
+                      state: field.state,
+                      handleBlur: field.handleBlur,
+                      handleChange: (val) => {
+                        clearFieldError('sellPrice')
+                        field.handleChange(val)
+                      },
+                    }}
+                    label={`Harga Jual per ${type}`}
+                    placeholder="Contoh: 15.000"
+                    hint="Isi bilangan bulat dalam rupiah."
+                    required
+                    disabled={updateMutation.isPending}
+                    error={serverFieldErrors.sellPrice}
+                  />
+                )}
+              </form.Field>
+            </>
+          )
+        }}
+      </form.Subscribe>
 
       <div
         role="status"
         className="alert alert-info alert-soft flex items-start gap-2.5 text-xs sm:text-sm"
       >
         <Info className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-        {isEdit ? (
-          <span>
-            Stok saat ini:{' '}
-            <strong className="tabular-nums">
-              {formatNumber(editingProduct.stock)} {editingProduct.unit}
-            </strong>
-            . Perubahan jumlah stok dilakukan lewat menu Barang Masuk dan Kasir.
-          </span>
-        ) : (
-          <span>
-            Stok awal barang baru otomatis dimulai dari <strong>0</strong>.
-            Penambahan stok dicatat lewat menu Barang Masuk.
-          </span>
-        )}
+        <span>
+          Perubahan jumlah stok hanya dilakukan lewat menu{' '}
+          <strong>Barang Masuk</strong> dan <strong>Kasir</strong>.
+        </span>
       </div>
     </EntityFormShell>
   )
@@ -221,19 +840,26 @@ export function ProductFormModal({
       title={isEdit ? 'Ubah Data Barang' : 'Tambah Barang Baru'}
       description={
         isEdit
-          ? `Perbarui nama, satuan, atau harga jual untuk "${editingProduct.name}".`
-          : 'Isi nama barang, satuan, dan harga jual. Harga beli tidak perlu dicatat.'
+          ? `Perbarui data untuk "${editingProduct.label}".`
+          : 'Pilih atau tambah nama barang, tentukan jenis dan isi, lalu isi harga jual (dan stok awal bila ada).'
       }
-      size="md"
+      size={isEdit ? 'md' : 'lg'}
     >
-      {open && (
-        <ProductFormContent
-          key={editingProduct?.id ?? 'create'}
-          editingProduct={editingProduct}
-          onClose={onClose}
-          onSuccess={onSuccess}
-        />
-      )}
+      {open &&
+        (isEdit ? (
+          <EditProductFormContent
+            key={editingProduct.id}
+            editingProduct={editingProduct}
+            onClose={onClose}
+            onSuccess={(msg) => onSuccess(msg)}
+          />
+        ) : (
+          <CreateProductFormContent
+            key="create"
+            onClose={onClose}
+            onSuccess={onSuccess}
+          />
+        ))}
     </Modal>
   )
 }

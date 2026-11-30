@@ -1,42 +1,48 @@
 import { sql } from 'drizzle-orm'
 import {
+  boolean,
   check,
   date,
   index,
   integer,
+  numeric,
   pgEnum,
   pgTable,
   text,
   timestamp,
+  uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core'
 import { user } from './auth'
 
-export const productUnitEnum = pgEnum('product_unit', [
-  'kg',
-  'butir',
-  'rak',
+export const baseUnitEnum = pgEnum('base_unit', ['pcs', 'butir', 'kg'])
+export type BaseUnit = (typeof baseUnitEnum.enumValues)[number]
+
+export const productTypeEnum = pgEnum('product_type', [
   'pcs',
+  'butir',
+  'kg',
+  'dus',
+  'rak',
   'karung',
 ])
-
-export type ProductUnit = (typeof productUnitEnum.enumValues)[number]
+export type ProductType = (typeof productTypeEnum.enumValues)[number]
 
 export const salePaymentStatusEnum = pgEnum('sale_payment_status', [
   'lunas',
   'utang',
 ])
-
 export type SalePaymentStatus = (typeof salePaymentStatusEnum.enumValues)[number]
 
-export const products = pgTable(
-  'products',
+export const productNames = pgTable(
+  'product_names',
   {
     id: uuid('id').defaultRandom().primaryKey(),
     name: text('name').notNull(),
-    unit: productUnitEnum('unit').notNull(),
-    sellPrice: integer('sell_price').notNull(),
-    stock: integer('stock').notNull().default(0),
+    baseUnit: baseUnitEnum('base_unit').notNull(),
+    stock: numeric('stock', { precision: 12, scale: 1 })
+      .notNull()
+      .default('0.0'),
     createdAt: timestamp('created_at', { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -45,9 +51,44 @@ export const products = pgTable(
       .defaultNow(),
   },
   (table) => [
-    check('products_stock_non_negative', sql`${table.stock} >= 0`),
+    check('product_names_stock_non_negative', sql`${table.stock} >= 0`),
+    uniqueIndex('product_names_name_lower_unique').on(sql`lower(${table.name})`),
+    index('product_names_name_idx').on(table.name),
+  ],
+)
+
+export const products = pgTable(
+  'products',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    productNameId: uuid('product_name_id')
+      .notNull()
+      .references(() => productNames.id, { onDelete: 'restrict' }),
+    type: productTypeEnum('type').notNull(),
+    contentSize: integer('content_size').notNull(),
+    sellPrice: integer('sell_price').notNull(),
+    isActive: boolean('is_active').notNull().default(true),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    check('products_content_size_positive', sql`${table.contentSize} > 0`),
     check('products_sell_price_positive', sql`${table.sellPrice} > 0`),
-    index('products_name_idx').on(table.name),
+    check(
+      'products_type_content_size_valid',
+      sql`(${table.type} IN ('pcs', 'butir', 'kg') AND ${table.contentSize} = 1) OR (${table.type} IN ('dus', 'rak') AND ${table.contentSize} > 0) OR (${table.type} = 'karung' AND ${table.contentSize} IN (50, 25, 10, 5))`,
+    ),
+    uniqueIndex('products_name_type_content_unique').on(
+      table.productNameId,
+      table.type,
+      table.contentSize,
+    ),
+    index('products_product_name_id_idx').on(table.productNameId),
+    index('products_is_active_idx').on(table.isActive),
   ],
 )
 
@@ -58,7 +99,12 @@ export const stockEntries = pgTable(
     productId: uuid('product_id')
       .notNull()
       .references(() => products.id, { onDelete: 'restrict' }),
-    quantity: integer('quantity').notNull(),
+    quantity: numeric('quantity', { precision: 12, scale: 1 }).notNull(),
+    contentSize: integer('content_size').notNull(),
+    baseQuantity: numeric('base_quantity', {
+      precision: 12,
+      scale: 1,
+    }).notNull(),
     entryDate: date('entry_date').notNull(),
     createdBy: text('created_by')
       .notNull()
@@ -69,6 +115,11 @@ export const stockEntries = pgTable(
   },
   (table) => [
     check('stock_entries_quantity_positive', sql`${table.quantity} > 0`),
+    check('stock_entries_content_size_positive', sql`${table.contentSize} > 0`),
+    check(
+      'stock_entries_base_quantity_positive',
+      sql`${table.baseQuantity} > 0`,
+    ),
     index('stock_entries_product_id_idx').on(table.productId),
     index('stock_entries_entry_date_idx').on(table.entryDate),
   ],
@@ -131,11 +182,18 @@ export const saleItems = pgTable(
     productId: uuid('product_id')
       .notNull()
       .references(() => products.id, { onDelete: 'restrict' }),
-    quantity: integer('quantity').notNull(),
+    quantity: numeric('quantity', { precision: 12, scale: 1 }).notNull(),
+    contentSize: integer('content_size').notNull(),
+    baseQuantity: numeric('base_quantity', {
+      precision: 12,
+      scale: 1,
+    }).notNull(),
     unitPrice: integer('unit_price').notNull(),
   },
   (table) => [
     check('sale_items_quantity_positive', sql`${table.quantity} > 0`),
+    check('sale_items_content_size_positive', sql`${table.contentSize} > 0`),
+    check('sale_items_base_quantity_positive', sql`${table.baseQuantity} > 0`),
     check('sale_items_unit_price_non_negative', sql`${table.unitPrice} >= 0`),
     index('sale_items_sale_id_idx').on(table.saleId),
     index('sale_items_product_id_idx').on(table.productId),

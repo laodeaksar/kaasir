@@ -4,7 +4,7 @@ import {
   useQuery,
 } from '@tanstack/react-query'
 import { apiClient } from '@/lib/api-client'
-import type { ProductUnit } from '@/validators/products'
+import type { BaseUnit, ProductType } from '@/lib/products'
 import type {
   ReportDetailTab,
   ReportPeriodQuery,
@@ -63,8 +63,10 @@ export interface ReportSummaryData {
 export interface BestSellerRow {
   productId: string
   productName: string
-  unit: ProductUnit
+  unit: ProductType
+  baseUnit: BaseUnit
   totalQuantity: number
+  totalBaseQuantity: number
   totalRevenue: number
   transactionCount: number
 }
@@ -72,8 +74,10 @@ export interface BestSellerRow {
 export interface StockInReportRow {
   productId: string
   productName: string
-  unit: ProductUnit
+  unit: ProductType
+  baseUnit: BaseUnit
   totalQuantity: number
+  totalBaseQuantity: number
   entryCount: number
   lastEntryDate: string | null
 }
@@ -81,7 +85,7 @@ export interface StockInReportRow {
 export interface CurrentStockRow {
   productId: string
   productName: string
-  unit: ProductUnit
+  unit: BaseUnit
   sellPrice: number
   stock: number
   updatedAt: string

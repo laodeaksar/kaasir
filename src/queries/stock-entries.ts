@@ -6,9 +6,9 @@ import {
   useQueryClient,
 } from '@tanstack/react-query'
 import { apiClient } from '@/lib/api-client'
-import type { ProductUnit } from '@/validators/products'
+import type { BaseUnit, ProductType } from '@/lib/products'
 import type {
-  CreateStockEntryOutput,
+  CreateStockEntryInput,
   StockEntriesListSearch,
 } from '@/validators/stock-entries'
 import { productsKeys } from './products'
@@ -24,8 +24,12 @@ export interface StockEntryItem {
   id: string
   productId: string
   productName: string
-  productUnit: ProductUnit
+  productLabel: string
+  productType: ProductType
+  baseUnit: BaseUnit
   quantity: number
+  contentSize: number
+  baseQuantity: number
   entryDate: string
   createdByName: string
   createdAt: string
@@ -38,12 +42,18 @@ export interface StockEntriesListResponse {
   pageSize: number
 }
 
-export interface CreatedStockEntry extends StockEntryItem {
-  newStock: number
-}
-
-export interface CreateStockEntryResponse {
-  data: CreatedStockEntry
+export interface CreatedStockEntryResponse {
+  data: {
+    mode: 'single' | 'karung'
+    entriesCount: number
+    productName: string
+    productLabel?: string
+    baseUnit: BaseUnit
+    totalBaseQuantity: number
+    newStock: number
+    entryDate: string
+    createdByName: string
+  }
 }
 
 export const stockEntriesListQueryOptions = (params: StockEntriesListSearch) =>
@@ -65,8 +75,8 @@ export function useCreateStockEntryMutation() {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: (payload: CreateStockEntryOutput) =>
-      apiClient.post<CreateStockEntryResponse>('/api/stock-entries', payload),
+    mutationFn: (payload: CreateStockEntryInput) =>
+      apiClient.post<CreatedStockEntryResponse>('/api/stock-entries', payload),
     onSuccess: async () => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: stockEntriesKeys.all }),

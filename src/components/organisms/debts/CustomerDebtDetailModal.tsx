@@ -14,7 +14,8 @@ import { Modal } from '@/components/organisms/Modal'
 import { StatusBadgeCell } from '@/components/organisms/data-table'
 import { getErrorMessage } from '@/lib/api-client'
 import { cn } from '@/lib/cn'
-import { formatDateTime, formatNumber, formatRupiah } from '@/lib/format'
+import { formatDateTime, formatRupiah } from '@/lib/format'
+import { formatQuantity } from '@/lib/products'
 import { useCustomerDebtDetailQuery } from '@/queries/debts'
 import type { CreateDebtPaymentResponse } from '@/queries/debts'
 import { DebtPaymentForm } from './DebtPaymentForm'
@@ -221,16 +222,20 @@ export function CustomerDebtDetailModal({
                     <ul className="space-y-1.5 text-xs">
                       {sale.items.map((item, idx) => (
                         <li
-                          key={`${sale.id}-${item.productName}-${idx}`}
+                          key={`${sale.id}-${item.productLabel}-${idx}`}
                           className="flex items-start justify-between gap-3"
                         >
                           <span className="text-base-content/85">
                             <span className="font-medium text-base-content">
-                              {item.productName}
+                              {item.productLabel}
                             </span>{' '}
                             <span className="text-base-content/65 tabular-nums">
-                              ({formatNumber(item.quantity)} {item.unit} ×{' '}
-                              {formatRupiah(item.unitPrice)})
+                              ({formatQuantity(item.quantity)}{' '}
+                              {item.productType}
+                              {item.contentSize > 1
+                                ? ` = ${formatQuantity(item.baseQuantity)} ${item.baseUnit}`
+                                : ''}{' '}
+                              × {formatRupiah(item.unitPrice)})
                             </span>
                           </span>
                           <span className="shrink-0 font-medium tabular-nums text-base-content">

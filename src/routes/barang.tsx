@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState } from 'react'
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
-import { Package, Plus } from 'lucide-react'
+import { Package, Plus, Tags } from 'lucide-react'
 import { Button } from '@/components/atoms/Button'
 import { HeaderButton } from '@/components/molecules/HeaderButton'
 import { PageHeader } from '@/components/molecules/PageHeader'
@@ -10,6 +10,7 @@ import {
   DataTableToolbar,
 } from '@/components/organisms/data-table'
 import { ProductFormModal } from '@/components/organisms/products/ProductFormModal'
+import { ProductNamesModal } from '@/components/organisms/products/ProductNamesModal'
 import { createProductColumns } from '@/components/organisms/products/columns'
 import { getErrorMessage } from '@/lib/api-client'
 import { useConfirm } from '@/lib/confirm'
@@ -18,6 +19,7 @@ import { useToast } from '@/lib/toast'
 import {
   useDeleteProductMutation,
   useProductsListQuery,
+  useToggleProductStatusMutation,
 } from '@/queries/products'
 import type { ProductItem } from '@/queries/products'
 import { productsListSearchSchema } from '@/validators/products'
@@ -39,6 +41,7 @@ function DataBarangPage() {
 
   const productsQuery = useProductsListQuery(search)
   const deleteMutation = useDeleteProductMutation()
+  const toggleStatusMutation = useToggleProductStatusMutation()
 
   const [modal, setModal] = useState<{
     open: boolean
@@ -47,6 +50,7 @@ function DataBarangPage() {
     open: false,
     barang: null,
   })
+  const [namesModalOpen, setNamesModalOpen] = useState(false)
 
   const openCreateModal = () => {
     setModal({ open: true, barang: null })
@@ -60,6 +64,47 @@ function DataBarangPage() {
     setModal({ open: false, barang: null })
   }
 
+  const handleToggleStatus = useCallback(
+    (product: ProductItem) => {
+      const nextActive = !product.isActive
+      void confirm({
+        variant: nextActive ? 'confirm' : 'warning',
+        title: nextActive ? 'Aktifkan Barang Kembali?' : 'Nonaktifkan Barang?',
+        description: nextActive ? (
+          <span>
+            Barang{' '}
+            <strong className="text-base-content">{product.label}</strong> akan
+            tampil kembali di pilihan Kasir dan Barang Masuk.
+          </span>
+        ) : (
+          <span>
+            Barang{' '}
+            <strong className="text-base-content">{product.label}</strong> tidak
+            akan tampil di Kasir dan Barang Masuk, namun seluruh riwayat
+            transaksi tetap tersimpan aman.
+          </span>
+        ),
+        confirmLabel: nextActive ? 'Aktifkan' : 'Nonaktifkan',
+        cancelLabel: 'Batal',
+        onConfirm: async () => {
+          try {
+            await toggleStatusMutation.mutateAsync({
+              id: product.id,
+              isActive: nextActive,
+            })
+            toast.success(
+              nextActive ? 'Barang diaktifkan' : 'Barang dinonaktifkan',
+              `"${product.label}" berhasil ${nextActive ? 'diaktifkan kembali' : 'dinonaktifkan'}.`,
+            )
+          } catch (error) {
+            toast.error('Gagal mengubah status barang', getErrorMessage(error))
+          }
+        },
+      })
+    },
+    [confirm, toggleStatusMutation, toast],
+  )
+
   const handleRequestDelete = useCallback(
     (product: ProductItem) => {
       void confirm({
@@ -68,9 +113,10 @@ function DataBarangPage() {
         description: (
           <span>
             Barang{' '}
-            <strong className="text-base-content">{product.name}</strong> (
-            {product.unit}) akan dihapus dari daftar. Barang yang sudah memiliki
-            riwayat transaksi atau barang masuk tidak dapat dihapus.
+            <strong className="text-base-content">{product.label}</strong> akan
+            dihapus dari daftar. Barang yang sudah memiliki riwayat transaksi
+            atau barang masuk tidak dapat dihapus dan disarankan untuk
+            dinonaktifkan.
           </span>
         ),
         confirmLabel: 'Hapus',
@@ -80,7 +126,7 @@ function DataBarangPage() {
             await deleteMutation.mutateAsync(product.id)
             toast.success(
               'Barang dihapus',
-              `"${product.name}" berhasil dihapus dari daftar barang.`,
+              `"${product.label}" berhasil dihapus dari daftar barang.`,
             )
           } catch (error) {
             toast.error('Gagal menghapus barang', getErrorMessage(error))
@@ -95,9 +141,10 @@ function DataBarangPage() {
     () =>
       createProductColumns({
         onEdit: openEditModal,
+        onToggleStatus: handleToggleStatus,
         onDelete: handleRequestDelete,
       }),
-    [openEditModal, handleRequestDelete],
+    [openEditModal, handleToggleStatus, handleRequestDelete],
   )
 
   const handleSearchChange = (nextQ: string) => {
@@ -134,7 +181,7 @@ function DataBarangPage() {
     <section className="space-y-6">
       <PageHeader
         title="Data Barang"
-        description="Kelola daftar barang sembako, satuan, harga jual, dan pantau stok saat ini."
+        description="Kelola daftar barang sembako, jenis & isi, harga jual, serta pantau stok gabungan dalam satuan dasar."
         action={
           <HeaderButton
             icon={<Plus className="size-4" aria-hidden="true" />}
@@ -171,9 +218,20 @@ function DataBarangPage() {
               <DataTableSearch
                 value={search.q}
                 onChange={handleSearchChange}
-                placeholder="Cari nama barang..."
-                ariaLabel="Cari nama barang"
+                placeholder="Cari nama atau jenis barang..."
+                ariaLabel="Cari nama atau jenis barang"
               />
+            }
+            actions={
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setNamesModalOpen(true)}
+                leftIcon={<Tags className="size-4" aria-hidden="true" />}
+              >
+                Kelola Nama Barang
+              </Button>
             }
           />
         }
@@ -181,7 +239,7 @@ function DataBarangPage() {
           icon: <Package className="size-6" aria-hidden="true" />,
           title: 'Belum ada data barang',
           description:
-            'Tambahkan barang pertama agar bisa mencatat barang masuk dan melayani penjualan di kasir.',
+            'Tambahkan barang pertama (satuan dasar, dus, rak, atau karung) agar bisa mencatat barang masuk dan melayani kasir.',
           action: (
             <Button
               type="button"
@@ -206,6 +264,11 @@ function DataBarangPage() {
         onClose={closeModal}
         editingProduct={modal.barang}
         onSuccess={(message) => toast.success('Berhasil disimpan', message)}
+      />
+
+      <ProductNamesModal
+        open={namesModalOpen}
+        onClose={() => setNamesModalOpen(false)}
       />
     </section>
   )

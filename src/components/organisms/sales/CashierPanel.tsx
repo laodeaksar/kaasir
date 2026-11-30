@@ -20,7 +20,19 @@ import type { SelectOption } from '@/components/molecules/FormFields'
 import { getErrorMessage, isApiError } from '@/lib/api-client'
 import { cn } from '@/lib/cn'
 import { useConfirm } from '@/lib/confirm'
-import { formatNumber, formatRupiah } from '@/lib/format'
+import { formatRupiah } from '@/lib/format'
+import {
+  calculateBaseQuantity,
+  calculateLineSubtotal,
+  formatConversionHint,
+  formatConversionPreview,
+  formatQuantity,
+  fromTenths,
+  isDecimalAllowedForType,
+  isValidQuantityForType,
+  toTenths,
+} from '@/lib/products'
+import type { BaseUnit } from '@/lib/products'
 import { useToast } from '@/lib/toast'
 import { useCustomerOptionsQuery } from '@/queries/customers'
 import type { CustomerOption } from '@/queries/customers'
@@ -36,11 +48,12 @@ interface CartEntry {
 }
 
 interface ServerInsufficientItem {
-  productId: string
+  productNameId: string
   productName: string
-  unit: string
-  requestedQuantity: number
+  baseUnit: BaseUnit
+  requestedBaseQuantity: number
   availableStock: number
+  involvedLabels?: Array<string>
 }
 
 const EMPTY_PRODUCTS: ReadonlyArray<ProductOption> = []
@@ -85,7 +98,7 @@ export function CashierPanel({ sectionRef }: CashierPanelProps) {
     () =>
       products.map((item) => ({
         value: item.id,
-        label: `${item.name} (${item.unit} · ${formatRupiah(item.sellPrice)} · stok: ${formatNumber(item.stock)})`,
+        label: `${item.label} · ${formatRupiah(item.sellPrice)} · stok: ${formatQuantity(item.stock)} ${item.baseUnit}`,
       })),
     [products],
   )
@@ -113,7 +126,11 @@ export function CashierPanel({ sectionRef }: CashierPanelProps) {
         return {
           ...entry,
           product,
-          subtotal: product.sellPrice * entry.quantity,
+          baseQuantity: calculateBaseQuantity(
+            entry.quantity,
+            product.contentSize,
+          ),
+          subtotal: calculateLineSubtotal(entry.quantity, product.sellPrice),
         }
       })
       .filter((item): item is NonNullable<typeof item> => item !== null)
@@ -124,11 +141,46 @@ export function CashierPanel({ sectionRef }: CashierPanelProps) {
     [enrichedCart],
   )
 
+  // Hitung total kebutuhan satuan dasar untuk satu nama barang di keranjang (termasuk simulasi perubahan)
+  const calculateTotalBaseTenthsForName = (
+    productNameId: string,
+    override?: { productId: string; quantity: number },
+  ): number => {
+    let totalTenths = 0
+    let appliedOverride = false
+
+    for (const entry of cart) {
+      const product = productMap.get(entry.productId)
+      if (!product || product.productNameId !== productNameId) continue
+      const qty =
+        override && entry.productId === override.productId
+          ? ((appliedOverride = true), override.quantity)
+          : entry.quantity
+      if (qty > 0) {
+        totalTenths += toTenths(
+          calculateBaseQuantity(qty, product.contentSize),
+        )
+      }
+    }
+
+    if (override && !appliedOverride && override.quantity > 0) {
+      const product = productMap.get(override.productId)
+      if (product && product.productNameId === productNameId) {
+        totalTenths += toTenths(
+          calculateBaseQuantity(override.quantity, product.contentSize),
+        )
+      }
+    }
+
+    return totalTenths
+  }
+
   const showStockWarningModal = (
     productName: string,
     availableStock: number,
-    unit: string,
-    requestedQuantity?: number,
+    baseUnit: BaseUnit,
+    requestedBaseQuantity?: number,
+    involvedLabels?: ReadonlyArray<string>,
   ) => {
     void confirm({
       variant: 'warning',
@@ -143,22 +195,28 @@ export function CashierPanel({ sectionRef }: CashierPanelProps) {
           <p>
             Stok tersedia saat ini:{' '}
             <strong className="text-base-content tabular-nums">
-              {formatNumber(availableStock)} {unit}
+              {formatQuantity(availableStock)} {baseUnit}
             </strong>
-            {requestedQuantity !== undefined && (
+            {requestedBaseQuantity !== undefined && (
               <>
                 {' '}
-                (diminta:{' '}
+                (total dibutuhkan:{' '}
                 <strong className="text-base-content tabular-nums">
-                  {formatNumber(requestedQuantity)} {unit}
+                  {formatQuantity(requestedBaseQuantity)} {baseUnit}
                 </strong>
                 )
               </>
             )}
             .
           </p>
+          {involvedLabels && involvedLabels.length > 1 && (
+            <p className="text-xs text-base-content/75">
+              Menggabungkan stok dari: {involvedLabels.join(', ')}.
+            </p>
+          )}
           <p className="text-xs text-base-content/65">
-            Sesuaikan jumlah pembelian agar tidak melebihi stok tersedia.
+            Sesuaikan jumlah pembelian agar tidak melebihi stok dalam satuan{' '}
+            {baseUnit}.
           </p>
         </div>
       ),
@@ -178,22 +236,34 @@ export function CashierPanel({ sectionRef }: CashierPanelProps) {
 
     if (
       selectedQty === null ||
-      !Number.isInteger(selectedQty) ||
-      selectedQty <= 0
+      !isValidQuantityForType(selectedProduct.type, selectedQty)
     ) {
-      setPickerError('Jumlah harus bilangan bulat lebih dari 0.')
+      setPickerError(
+        selectedProduct.type === 'kg'
+          ? 'Jumlah kg harus lebih dari 0 (maksimal 1 angka desimal, mis. 0,5).'
+          : `Jumlah ${selectedProduct.type} harus bilangan bulat lebih dari 0.`,
+      )
       return
     }
 
     const existing = cart.find((item) => item.productId === selectedProductId)
-    const nextTotalQty = (existing?.quantity ?? 0) + selectedQty
+    const nextItemQty = fromTenths(
+      toTenths(existing?.quantity ?? 0) + toTenths(selectedQty),
+    )
 
-    if (selectedProduct.stock <= 0 || nextTotalQty > selectedProduct.stock) {
+    // Jumlahkan seluruh kebutuhan dasar untuk NAMA BARANG yang sama di keranjang
+    const totalNeededTenths = calculateTotalBaseTenthsForName(
+      selectedProduct.productNameId,
+      { productId: selectedProductId, quantity: nextItemQty },
+    )
+    const availableTenths = toTenths(selectedProduct.stock)
+
+    if (availableTenths <= 0 || totalNeededTenths > availableTenths) {
       showStockWarningModal(
-        selectedProduct.name,
+        selectedProduct.productName,
         selectedProduct.stock,
-        selectedProduct.unit,
-        nextTotalQty,
+        selectedProduct.baseUnit,
+        fromTenths(totalNeededTenths),
       )
       return
     }
@@ -203,7 +273,7 @@ export function CashierPanel({ sectionRef }: CashierPanelProps) {
       if (found) {
         return prev.map((item) =>
           item.productId === selectedProductId
-            ? { ...item, quantity: item.quantity + selectedQty }
+            ? { ...item, quantity: nextItemQty }
             : item,
         )
       }
@@ -223,18 +293,25 @@ export function CashierPanel({ sectionRef }: CashierPanelProps) {
       return
     }
 
-    const nextQty = entry.quantity + delta
-    if (nextQty <= 0) {
+    const nextTenths = toTenths(entry.quantity) + toTenths(delta)
+    if (nextTenths <= 0) {
       setCart((prev) => prev.filter((item) => item.productId !== productId))
       return
     }
 
-    if (nextQty > product.stock) {
+    const nextQty = fromTenths(nextTenths)
+    const totalNeededTenths = calculateTotalBaseTenthsForName(
+      product.productNameId,
+      { productId, quantity: nextQty },
+    )
+    const availableTenths = toTenths(product.stock)
+
+    if (totalNeededTenths > availableTenths) {
       showStockWarningModal(
-        product.name,
+        product.productName,
         product.stock,
-        product.unit,
-        nextQty,
+        product.baseUnit,
+        fromTenths(totalNeededTenths),
       )
       return
     }
@@ -270,14 +347,47 @@ export function CashierPanel({ sectionRef }: CashierPanelProps) {
       return
     }
 
-    // Periksa stok terbaru semua barang di keranjang sebelum kirim ke server
+    // Periksa stok gabungan per NAMA BARANG sebelum kirim ke server
+    const neededByNameId = new Map<
+      string,
+      {
+        productName: string
+        baseUnit: BaseUnit
+        availableStock: number
+        neededTenths: number
+        labels: Array<string>
+      }
+    >()
+
     for (const item of enrichedCart) {
-      if (item.product.stock <= 0 || item.quantity > item.product.stock) {
+      const pnId = item.product.productNameId
+      const prev = neededByNameId.get(pnId)
+      const baseTenths = toTenths(item.baseQuantity)
+      if (prev) {
+        prev.neededTenths += baseTenths
+        prev.labels.push(item.product.label)
+      } else {
+        neededByNameId.set(pnId, {
+          productName: item.product.productName,
+          baseUnit: item.product.baseUnit,
+          availableStock: item.product.stock,
+          neededTenths: baseTenths,
+          labels: [item.product.label],
+        })
+      }
+    }
+
+    for (const group of neededByNameId.values()) {
+      if (
+        toTenths(group.availableStock) <= 0 ||
+        group.neededTenths > toTenths(group.availableStock)
+      ) {
         showStockWarningModal(
-          item.product.name,
-          item.product.stock,
-          item.product.unit,
-          item.quantity,
+          group.productName,
+          group.availableStock,
+          group.baseUnit,
+          fromTenths(group.neededTenths),
+          group.labels,
         )
         return
       }
@@ -326,8 +436,9 @@ export function CashierPanel({ sectionRef }: CashierPanelProps) {
           showStockWarningModal(
             first.productName,
             first.availableStock,
-            first.unit,
-            first.requestedQuantity,
+            first.baseUnit,
+            first.requestedBaseQuantity,
+            first.involvedLabels,
           )
         } else {
           void confirm({
@@ -390,6 +501,11 @@ export function CashierPanel({ sectionRef }: CashierPanelProps) {
     )
   }
 
+  const pickerValidQty =
+    selectedProduct !== undefined &&
+    selectedQty !== null &&
+    isValidQuantityForType(selectedProduct.type, selectedQty)
+
   return (
     <div
       ref={sectionRef}
@@ -404,8 +520,8 @@ export function CashierPanel({ sectionRef }: CashierPanelProps) {
               1. Tambah Barang ke Keranjang
             </h2>
             <p className="text-xs text-base-content/70 mt-0.5">
-              Pilih barang dan jumlah yang dibeli. Penjualan melebihi stok akan
-              ditolak otomatis.
+              Pilih barang sesuai jenisnya (eceran, dus, rak, atau karung).
+              Penjualan melebihi stok akan otomatis diblokir.
             </p>
           </div>
 
@@ -419,9 +535,8 @@ export function CashierPanel({ sectionRef }: CashierPanelProps) {
                 aria-hidden="true"
               />
               <span>
-                Belum ada barang di daftar. Tambahkan barang terlebih dahulu di
-                menu <strong>Data Barang</strong> lalu catat stoknya di{' '}
-                <strong>Barang Masuk</strong>.
+                Belum ada barang aktif di daftar. Tambahkan barang terlebih
+                dahulu di menu <strong>Data Barang</strong>.
               </span>
             </div>
           ) : (
@@ -455,11 +570,28 @@ export function CashierPanel({ sectionRef }: CashierPanelProps) {
                       handleChange: (val) => {
                         setPickerError(null)
                         setSelectedProductId(val)
+                        const nextProd = productMap.get(val)
+                        if (
+                          nextProd &&
+                          selectedQty !== null &&
+                          !isDecimalAllowedForType(nextProd.type) &&
+                          !Number.isInteger(selectedQty)
+                        ) {
+                          setSelectedQty(1)
+                        }
                       },
                     }}
                     label="Barang"
                     placeholder="Pilih barang..."
                     options={productSelectOptions}
+                    hint={
+                      selectedProduct
+                        ? formatConversionHint(
+                            selectedProduct.type,
+                            selectedProduct.contentSize,
+                          )
+                        : undefined
+                    }
                     required
                     disabled={createSaleMutation.isPending}
                   />
@@ -481,14 +613,46 @@ export function CashierPanel({ sectionRef }: CashierPanelProps) {
                     }}
                     label="Jumlah"
                     placeholder="1"
-                    min={1}
-                    step={1}
-                    unit={selectedProduct?.unit}
+                    min={
+                      selectedProduct &&
+                      isDecimalAllowedForType(selectedProduct.type)
+                        ? 0.1
+                        : 1
+                    }
+                    step={
+                      selectedProduct &&
+                      isDecimalAllowedForType(selectedProduct.type)
+                        ? 0.1
+                        : 1
+                    }
+                    unit={selectedProduct?.type}
                     required
                     disabled={createSaleMutation.isPending}
                   />
                 </div>
               </div>
+
+              {pickerValidQty && selectedProduct && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-field border border-base-300 bg-base-200/50 px-3 py-2 text-xs">
+                  <span className="font-medium text-base-content tabular-nums">
+                    Konversi:{' '}
+                    {formatConversionPreview(
+                      selectedQty,
+                      selectedProduct.type,
+                      selectedProduct.contentSize,
+                    )}
+                  </span>
+                  <span className="font-semibold text-primary tabular-nums">
+                    Subtotal:{' '}
+                    {formatRupiah(
+                      calculateLineSubtotal(
+                        selectedQty,
+                        selectedProduct.sellPrice,
+                      ),
+                    )}
+                  </span>
+                </div>
+              )}
 
               <div className="flex justify-end">
                 <Button
@@ -529,69 +693,90 @@ export function CashierPanel({ sectionRef }: CashierPanelProps) {
             />
           ) : (
             <ul className="divide-y divide-base-300">
-              {enrichedCart.map((item) => (
-                <li
-                  key={item.productId}
-                  className="py-3.5 first:pt-0 last:pb-0 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
-                >
-                  <div className="min-w-0 space-y-0.5">
-                    <p className="font-semibold text-base-content truncate">
-                      {item.product.name}
-                    </p>
-                    <p className="text-xs text-base-content/65 tabular-nums">
-                      {formatRupiah(item.product.sellPrice)} / {item.product.unit}{' '}
-                      · Stok tersedia: {formatNumber(item.product.stock)}{' '}
-                      {item.product.unit}
-                    </p>
-                  </div>
+              {enrichedCart.map((item) => {
+                const stepDelta = isDecimalAllowedForType(item.product.type)
+                  ? 0.5
+                  : 1
+                const showConversionLine = item.product.contentSize > 1
 
-                  <div className="flex items-center justify-between gap-3 sm:justify-end">
-                    <div
-                      className="join"
-                      role="group"
-                      aria-label={`Ubah jumlah ${item.product.name}`}
-                    >
-                      <button
-                        type="button"
-                        onClick={() => handleStepCartItem(item.productId, -1)}
-                        disabled={createSaleMutation.isPending}
-                        className="btn join-item btn-sm min-h-10 btn-ghost border border-base-300"
-                        aria-label={`Kurangi ${item.product.name}`}
-                      >
-                        <Minus className="size-4" aria-hidden="true" />
-                      </button>
-                      <span className="join-item flex min-h-10 min-w-12 items-center justify-center border-y border-base-300 bg-base-200/50 px-2.5 text-sm font-semibold tabular-nums text-base-content">
-                        {formatNumber(item.quantity)}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => handleStepCartItem(item.productId, 1)}
-                        disabled={createSaleMutation.isPending}
-                        className="btn join-item btn-sm min-h-10 btn-ghost border border-base-300"
-                        aria-label={`Tambah ${item.product.name}`}
-                      >
-                        <Plus className="size-4" aria-hidden="true" />
-                      </button>
+                return (
+                  <li
+                    key={item.productId}
+                    className="py-3.5 first:pt-0 last:pb-0 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
+                  >
+                    <div className="min-w-0 space-y-0.5">
+                      <p className="font-semibold text-base-content truncate">
+                        {item.product.label}
+                      </p>
+                      <p className="text-xs text-base-content/65 tabular-nums">
+                        {formatRupiah(item.product.sellPrice)} /{' '}
+                        {item.product.type} · Stok {item.product.productName}:{' '}
+                        {formatQuantity(item.product.stock)}{' '}
+                        {item.product.baseUnit}
+                      </p>
+                      {showConversionLine && (
+                        <p className="text-xs font-medium text-primary tabular-nums">
+                          {formatConversionPreview(
+                            item.quantity,
+                            item.product.type,
+                            item.product.contentSize,
+                          )}
+                        </p>
+                      )}
                     </div>
 
-                    <span className="min-w-24 text-right text-sm font-bold tabular-nums text-base-content">
-                      {formatRupiah(item.subtotal)}
-                    </span>
+                    <div className="flex items-center justify-between gap-3 sm:justify-end">
+                      <div
+                        className="join"
+                        role="group"
+                        aria-label={`Ubah jumlah ${item.product.label}`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleStepCartItem(item.productId, -stepDelta)
+                          }
+                          disabled={createSaleMutation.isPending}
+                          className="btn join-item btn-sm min-h-10 btn-ghost border border-base-300"
+                          aria-label={`Kurangi ${item.product.label}`}
+                        >
+                          <Minus className="size-4" aria-hidden="true" />
+                        </button>
+                        <span className="join-item flex min-h-10 min-w-14 items-center justify-center border-y border-base-300 bg-base-200/50 px-2.5 text-sm font-semibold tabular-nums text-base-content">
+                          {formatQuantity(item.quantity)}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleStepCartItem(item.productId, stepDelta)
+                          }
+                          disabled={createSaleMutation.isPending}
+                          className="btn join-item btn-sm min-h-10 btn-ghost border border-base-300"
+                          aria-label={`Tambah ${item.product.label}`}
+                        >
+                          <Plus className="size-4" aria-hidden="true" />
+                        </button>
+                      </div>
 
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => handleRemoveCartItem(item.productId)}
-                      disabled={createSaleMutation.isPending}
-                      aria-label={`Hapus ${item.product.name} dari keranjang`}
-                      className="min-h-10 px-2.5 text-error hover:bg-error/10"
-                    >
-                      <Trash2 className="size-4" aria-hidden="true" />
-                    </Button>
-                  </div>
-                </li>
-              ))}
+                      <span className="min-w-24 text-right text-sm font-bold tabular-nums text-base-content">
+                        {formatRupiah(item.subtotal)}
+                      </span>
+
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => handleRemoveCartItem(item.productId)}
+                        disabled={createSaleMutation.isPending}
+                        aria-label={`Hapus ${item.product.label} dari keranjang`}
+                        className="min-h-10 px-2.5 text-error hover:bg-error/10"
+                      >
+                        <Trash2 className="size-4" aria-hidden="true" />
+                      </Button>
+                    </div>
+                  </li>
+                )
+              })}
             </ul>
           )}
         </div>
@@ -673,7 +858,9 @@ export function CashierPanel({ sectionRef }: CashierPanelProps) {
                   size="sm"
                   onClick={() => setCustomerModalOpen(true)}
                   disabled={createSaleMutation.isPending}
-                  leftIcon={<UserPlus className="size-3.5" aria-hidden="true" />}
+                  leftIcon={
+                    <UserPlus className="size-3.5" aria-hidden="true" />
+                  }
                   className="min-h-9"
                 >
                   Pembeli Baru

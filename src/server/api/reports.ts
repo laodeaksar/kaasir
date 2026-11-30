@@ -1,6 +1,7 @@
-import { asc, count, ilike, sql } from 'drizzle-orm'
+import { asc, count, eq, sql } from 'drizzle-orm'
 import { Hono } from 'hono'
 import * as v from 'valibot'
+import { formatProductLabel } from '@/lib/products'
 import {
   STORE_TIMEZONE,
   STORE_TIMEZONE_LABEL,
@@ -265,26 +266,30 @@ reportsApi.get('/details', async (c) => {
 
   if (query.rincian === 'terlaris') {
     const searchSql = searchPattern
-      ? sql`AND p.name ILIKE ${searchPattern} ESCAPE '\\'`
+      ? sql`AND pn.name ILIKE ${searchPattern} ESCAPE '\\'`
       : sql``
 
     const [rowsResult, countResult] = await Promise.all([
       db.execute(sql`
         SELECT
           p.id AS product_id,
-          p.name AS product_name,
-          p.unit AS unit,
-          COALESCE(SUM(si.quantity), 0)::int AS total_quantity,
-          COALESCE(SUM(si.quantity::bigint * si.unit_price::bigint), 0)::bigint AS total_revenue,
+          pn.name AS product_name,
+          p.type AS product_type,
+          p.content_size AS content_size,
+          pn.base_unit AS base_unit,
+          COALESCE(SUM(si.quantity), 0)::numeric(12,1) AS total_quantity,
+          COALESCE(SUM(si.base_quantity), 0)::numeric(12,1) AS total_base_quantity,
+          COALESCE(SUM(ROUND(si.quantity * si.unit_price)), 0)::bigint AS total_revenue,
           COUNT(DISTINCT s.id)::int AS transaction_count
         FROM sale_items si
         INNER JOIN sales s ON s.id = si.sale_id
         INNER JOIN products p ON p.id = si.product_id
+        INNER JOIN product_names pn ON pn.id = p.product_name_id
         WHERE s.sale_date >= ${range.start}
           AND s.sale_date < ${range.endExclusive}
           ${searchSql}
-        GROUP BY p.id, p.name, p.unit
-        ORDER BY total_quantity DESC, total_revenue DESC, p.name ASC
+        GROUP BY p.id, pn.name, p.type, p.content_size, pn.base_unit
+        ORDER BY total_base_quantity DESC, total_revenue DESC, pn.name ASC
         LIMIT ${DEFAULT_PAGE_SIZE}
         OFFSET ${offset}
       `),
@@ -293,6 +298,7 @@ reportsApi.get('/details', async (c) => {
         FROM sale_items si
         INNER JOIN sales s ON s.id = si.sale_id
         INNER JOIN products p ON p.id = si.product_id
+        INNER JOIN product_names pn ON pn.id = p.product_name_id
         WHERE s.sale_date >= ${range.start}
           AND s.sale_date < ${range.endExclusive}
           ${searchSql}
@@ -302,8 +308,11 @@ reportsApi.get('/details', async (c) => {
     const rows = rowsResult as unknown as ReadonlyArray<{
       product_id: string
       product_name: string
-      unit: schema.ProductUnit
+      product_type: schema.ProductType
+      content_size: number
+      base_unit: schema.BaseUnit
       total_quantity: string | number
+      total_base_quantity: string | number
       total_revenue: string | number
       transaction_count: string | number
     }>
@@ -315,9 +324,15 @@ reportsApi.get('/details', async (c) => {
       rincian: 'terlaris' as const,
       data: rows.map((row) => ({
         productId: row.product_id,
-        productName: row.product_name,
-        unit: row.unit,
+        productName: formatProductLabel({
+          productName: row.product_name,
+          type: row.product_type,
+          contentSize: Number(row.content_size),
+        }),
+        unit: row.product_type,
+        baseUnit: row.base_unit,
         totalQuantity: Number(row.total_quantity),
+        totalBaseQuantity: Number(row.total_base_quantity),
         totalRevenue: Number(row.total_revenue),
         transactionCount: Number(row.transaction_count),
       })),
@@ -329,25 +344,29 @@ reportsApi.get('/details', async (c) => {
 
   if (query.rincian === 'barang_masuk') {
     const searchSql = searchPattern
-      ? sql`AND p.name ILIKE ${searchPattern} ESCAPE '\\'`
+      ? sql`AND pn.name ILIKE ${searchPattern} ESCAPE '\\'`
       : sql``
 
     const [rowsResult, countResult] = await Promise.all([
       db.execute(sql`
         SELECT
           p.id AS product_id,
-          p.name AS product_name,
-          p.unit AS unit,
-          COALESCE(SUM(se.quantity), 0)::int AS total_quantity,
+          pn.name AS product_name,
+          p.type AS product_type,
+          p.content_size AS content_size,
+          pn.base_unit AS base_unit,
+          COALESCE(SUM(se.quantity), 0)::numeric(12,1) AS total_quantity,
+          COALESCE(SUM(se.base_quantity), 0)::numeric(12,1) AS total_base_quantity,
           COUNT(*)::int AS entry_count,
           MAX(se.entry_date) AS last_entry_date
         FROM stock_entries se
         INNER JOIN products p ON p.id = se.product_id
+        INNER JOIN product_names pn ON pn.id = p.product_name_id
         WHERE se.entry_date >= ${range.entryDateStart}
           AND se.entry_date <= ${range.entryDateEnd}
           ${searchSql}
-        GROUP BY p.id, p.name, p.unit
-        ORDER BY total_quantity DESC, p.name ASC
+        GROUP BY p.id, pn.name, p.type, p.content_size, pn.base_unit
+        ORDER BY total_base_quantity DESC, pn.name ASC
         LIMIT ${DEFAULT_PAGE_SIZE}
         OFFSET ${offset}
       `),
@@ -355,6 +374,7 @@ reportsApi.get('/details', async (c) => {
         SELECT COUNT(DISTINCT p.id)::int AS total
         FROM stock_entries se
         INNER JOIN products p ON p.id = se.product_id
+        INNER JOIN product_names pn ON pn.id = p.product_name_id
         WHERE se.entry_date >= ${range.entryDateStart}
           AND se.entry_date <= ${range.entryDateEnd}
           ${searchSql}
@@ -364,8 +384,11 @@ reportsApi.get('/details', async (c) => {
     const rows = rowsResult as unknown as ReadonlyArray<{
       product_id: string
       product_name: string
-      unit: schema.ProductUnit
+      product_type: schema.ProductType
+      content_size: number
+      base_unit: schema.BaseUnit
       total_quantity: string | number
+      total_base_quantity: string | number
       entry_count: string | number
       last_entry_date: string | Date | null
     }>
@@ -377,9 +400,15 @@ reportsApi.get('/details', async (c) => {
       rincian: 'barang_masuk' as const,
       data: rows.map((row) => ({
         productId: row.product_id,
-        productName: row.product_name,
-        unit: row.unit,
+        productName: formatProductLabel({
+          productName: row.product_name,
+          type: row.product_type,
+          contentSize: Number(row.content_size),
+        }),
+        unit: row.product_type,
+        baseUnit: row.base_unit,
         totalQuantity: Number(row.total_quantity),
+        totalBaseQuantity: Number(row.total_base_quantity),
         entryCount: Number(row.entry_count),
         lastEntryDate:
           typeof row.last_entry_date === 'string'
@@ -392,37 +421,54 @@ reportsApi.get('/details', async (c) => {
     })
   }
 
-  // rincian === 'stok' (stok saat ini per barang, kondisi terkini)
+  // rincian === 'stok' (stok saat ini per barang, kondisi terkini dari nama barang dalam satuan dasar)
   const whereClause = searchPattern
-    ? ilike(schema.products.name, searchPattern)
+    ? sql`${schema.productNames.name} ILIKE ${searchPattern} ESCAPE '\\'`
     : undefined
 
   const [productRows, totalRows] = await Promise.all([
     db
       .select({
         id: schema.products.id,
-        name: schema.products.name,
-        unit: schema.products.unit,
+        productName: schema.productNames.name,
+        type: schema.products.type,
+        contentSize: schema.products.contentSize,
+        baseUnit: schema.productNames.baseUnit,
         sellPrice: schema.products.sellPrice,
-        stock: schema.products.stock,
-        updatedAt: schema.products.updatedAt,
+        stock: schema.productNames.stock,
+        updatedAt: schema.productNames.updatedAt,
       })
       .from(schema.products)
+      .innerJoin(
+        schema.productNames,
+        eq(schema.products.productNameId, schema.productNames.id),
+      )
       .where(whereClause)
-      .orderBy(asc(schema.products.name))
+      .orderBy(asc(schema.productNames.name), asc(schema.products.type))
       .limit(DEFAULT_PAGE_SIZE)
       .offset(offset),
-    db.select({ total: count() }).from(schema.products).where(whereClause),
+    db
+      .select({ total: count() })
+      .from(schema.products)
+      .innerJoin(
+        schema.productNames,
+        eq(schema.products.productNameId, schema.productNames.id),
+      )
+      .where(whereClause),
   ])
 
   return c.json({
     rincian: 'stok' as const,
     data: productRows.map((row) => ({
       productId: row.id,
-      productName: row.name,
-      unit: row.unit,
+      productName: formatProductLabel({
+        productName: row.productName,
+        type: row.type,
+        contentSize: row.contentSize,
+      }),
+      unit: row.baseUnit,
       sellPrice: row.sellPrice,
-      stock: row.stock,
+      stock: Number(row.stock),
       updatedAt: row.updatedAt.toISOString(),
     })),
     total: Number(totalRows[0]?.total ?? 0),

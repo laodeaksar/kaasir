@@ -1,4 +1,5 @@
 import * as v from 'valibot'
+import { hasAtMostOneDecimal } from '@/lib/products'
 
 export const PAYMENT_STATUSES = ['lunas', 'utang'] as const
 export type PaymentStatus = (typeof PAYMENT_STATUSES)[number]
@@ -33,8 +34,8 @@ export const saleCartItemSchema = v.object({
   quantity: v.pipe(
     v.number('Jumlah barang harus berupa angka'),
     v.check(
-      (val) => Number.isInteger(val) && val > 0,
-      'Jumlah barang harus bilangan bulat lebih dari 0',
+      (val) => Number.isFinite(val) && val > 0 && hasAtMostOneDecimal(val),
+      'Jumlah barang harus lebih dari 0 (maksimal 1 angka desimal untuk kg)',
     ),
   ),
 })

@@ -1,11 +1,30 @@
-import { and, asc, count, desc, eq, ilike, ne, sql } from 'drizzle-orm'
+import { and, asc, count, desc, eq, ne, or, sql } from 'drizzle-orm'
 import { Hono } from 'hono'
 import * as v from 'valibot'
+import {
+  calculateBaseQuantity,
+  formatProductLabel,
+  fromTenths,
+  getBaseUnitForType,
+  isCustomContentType,
+  isKarungType,
+  isValidContentSizeForType,
+  isValidQuantityForType,
+  toNumericString,
+  toTenths,
+} from '@/lib/products'
+import { getTodayWita } from '@/lib/wita'
 import { getDb, isDatabaseConfigured } from '@/server/db'
 import * as schema from '@/server/db/schema'
-import { productFormSchema, productsListSearchSchema } from '@/validators/products'
+import {
+  createProductSchema,
+  productNameFormSchema,
+  productsListSearchSchema,
+  updateProductSchema,
+  updateProductStatusSchema,
+} from '@/validators/products'
 import { DEFAULT_PAGE_SIZE } from '@/validators/search'
-import { requireAuth } from './middleware'
+import { getAuthSession, requireAuth } from './middleware'
 import type { ApiEnv } from './middleware'
 
 const UUID_REGEX =
@@ -13,6 +32,10 @@ const UUID_REGEX =
 
 function isValidUuid(value: string): boolean {
   return UUID_REGEX.test(value)
+}
+
+function escapeIlikePattern(value: string): string {
+  return value.replace(/[\\%_]/g, (ch) => `\\${ch}`)
 }
 
 function collectFieldErrors(
@@ -29,11 +52,15 @@ function collectFieldErrors(
 }
 
 function isForeignKeyViolation(error: unknown): boolean {
-  if (!error || typeof error !== 'object') {
-    return false
-  }
+  if (!error || typeof error !== 'object') return false
   const err = error as { code?: string; cause?: { code?: string } }
   return err.code === '23503' || err.cause?.code === '23503'
+}
+
+function isUniqueViolation(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false
+  const err = error as { code?: string; cause?: { code?: string } }
+  return err.code === '23505' || err.cause?.code === '23505'
 }
 
 export const productsApi = new Hono<ApiEnv>()
@@ -41,7 +68,7 @@ export const productsApi = new Hono<ApiEnv>()
 // Bisa diakses oleh kasir maupun admin (wajib login)
 productsApi.use('*', requireAuth)
 
-// Daftar barang (server-side pagination 20 baris + pencarian nama q)
+// Daftar barang (server-side pagination 20 baris + pencarian nama atau jenis q)
 productsApi.get('/', async (c) => {
   if (!isDatabaseConfigured()) {
     return c.json({ message: 'Database belum dikonfigurasi.' }, 503)
@@ -53,31 +80,58 @@ productsApi.get('/', async (c) => {
   })
 
   const db = getDb()
-  const whereClause =
-    query.q.length > 0
-      ? ilike(schema.products.name, `%${query.q}%`)
-      : undefined
+  const searchPattern =
+    query.q.length > 0 ? `%${escapeIlikePattern(query.q)}%` : null
+  const whereClause = searchPattern
+    ? or(
+        sql`${schema.productNames.name} ILIKE ${searchPattern} ESCAPE '\\'`,
+        sql`${schema.products.type}::text ILIKE ${searchPattern} ESCAPE '\\'`,
+      )
+    : undefined
   const offset = (query.halaman - 1) * DEFAULT_PAGE_SIZE
+
+  const hasHistoryExpr = sql<boolean>`(
+    EXISTS (SELECT 1 FROM stock_entries se WHERE se.product_id = ${schema.products.id})
+    OR EXISTS (SELECT 1 FROM sale_items si WHERE si.product_id = ${schema.products.id})
+  )`
 
   const [rows, totalRows] = await Promise.all([
     db
       .select({
         id: schema.products.id,
-        name: schema.products.name,
-        unit: schema.products.unit,
+        productNameId: schema.products.productNameId,
+        productName: schema.productNames.name,
+        baseUnit: schema.productNames.baseUnit,
+        stock: schema.productNames.stock,
+        type: schema.products.type,
+        contentSize: schema.products.contentSize,
         sellPrice: schema.products.sellPrice,
-        stock: schema.products.stock,
+        isActive: schema.products.isActive,
+        hasHistory: hasHistoryExpr,
         createdAt: schema.products.createdAt,
         updatedAt: schema.products.updatedAt,
       })
       .from(schema.products)
+      .innerJoin(
+        schema.productNames,
+        eq(schema.products.productNameId, schema.productNames.id),
+      )
       .where(whereClause)
-      .orderBy(desc(schema.products.createdAt), asc(schema.products.name))
+      .orderBy(
+        desc(schema.products.isActive),
+        asc(schema.productNames.name),
+        asc(schema.products.type),
+        desc(schema.products.contentSize),
+      )
       .limit(DEFAULT_PAGE_SIZE)
       .offset(offset),
     db
       .select({ total: count() })
       .from(schema.products)
+      .innerJoin(
+        schema.productNames,
+        eq(schema.products.productNameId, schema.productNames.id),
+      )
       .where(whereClause),
   ])
 
@@ -86,10 +140,20 @@ productsApi.get('/', async (c) => {
   return c.json({
     data: rows.map((row) => ({
       id: row.id,
-      name: row.name,
-      unit: row.unit,
+      productNameId: row.productNameId,
+      productName: row.productName,
+      label: formatProductLabel({
+        productName: row.productName,
+        type: row.type,
+        contentSize: row.contentSize,
+      }),
+      type: row.type,
+      contentSize: row.contentSize,
+      baseUnit: row.baseUnit,
       sellPrice: row.sellPrice,
-      stock: row.stock,
+      stock: Number(row.stock),
+      isActive: row.isActive,
+      hasHistory: Boolean(row.hasHistory),
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
     })),
@@ -99,7 +163,7 @@ productsApi.get('/', async (c) => {
   })
 })
 
-// Daftar ringkas semua barang untuk pilihan dropdown (Barang Masuk & Kasir)
+// Daftar ringkas barang AKTIF untuk pilihan dropdown (Barang Masuk & Kasir)
 productsApi.get('/options', async (c) => {
   if (!isDatabaseConfigured()) {
     return c.json({ message: 'Database belum dikonfigurasi.' }, 503)
@@ -109,18 +173,304 @@ productsApi.get('/options', async (c) => {
   const rows = await db
     .select({
       id: schema.products.id,
-      name: schema.products.name,
-      unit: schema.products.unit,
+      productNameId: schema.products.productNameId,
+      productName: schema.productNames.name,
+      baseUnit: schema.productNames.baseUnit,
+      stock: schema.productNames.stock,
+      type: schema.products.type,
+      contentSize: schema.products.contentSize,
       sellPrice: schema.products.sellPrice,
-      stock: schema.products.stock,
+      isActive: schema.products.isActive,
     })
     .from(schema.products)
-    .orderBy(asc(schema.products.name))
+    .innerJoin(
+      schema.productNames,
+      eq(schema.products.productNameId, schema.productNames.id),
+    )
+    .where(eq(schema.products.isActive, true))
+    .orderBy(
+      asc(schema.productNames.name),
+      asc(schema.products.type),
+      desc(schema.products.contentSize),
+    )
 
-  return c.json({ data: rows })
+  return c.json({
+    data: rows.map((row) => ({
+      id: row.id,
+      productNameId: row.productNameId,
+      productName: row.productName,
+      label: formatProductLabel({
+        productName: row.productName,
+        type: row.type,
+        contentSize: row.contentSize,
+      }),
+      type: row.type,
+      contentSize: row.contentSize,
+      baseUnit: row.baseUnit,
+      sellPrice: row.sellPrice,
+      stock: Number(row.stock),
+      isActive: row.isActive,
+    })),
+  })
 })
 
-// Tambah barang baru (keputusan A1: stok awal otomatis 0)
+// Daftar Nama Barang beserta stok dasar, jumlah varian barang, dan daftar karung aktif
+productsApi.get('/names', async (c) => {
+  if (!isDatabaseConfigured()) {
+    return c.json({ message: 'Database belum dikonfigurasi.' }, 503)
+  }
+
+  const db = getDb()
+  const [nameRows, productRows] = await Promise.all([
+    db
+      .select({
+        id: schema.productNames.id,
+        name: schema.productNames.name,
+        baseUnit: schema.productNames.baseUnit,
+        stock: schema.productNames.stock,
+        createdAt: schema.productNames.createdAt,
+        updatedAt: schema.productNames.updatedAt,
+      })
+      .from(schema.productNames)
+      .orderBy(asc(schema.productNames.name)),
+    db
+      .select({
+        id: schema.products.id,
+        productNameId: schema.products.productNameId,
+        type: schema.products.type,
+        contentSize: schema.products.contentSize,
+        sellPrice: schema.products.sellPrice,
+        isActive: schema.products.isActive,
+      })
+      .from(schema.products)
+      .orderBy(desc(schema.products.contentSize)),
+  ])
+
+  const productsByNameId = new Map<
+    string,
+    Array<{
+      id: string
+      type: schema.ProductType
+      contentSize: number
+      sellPrice: number
+      isActive: boolean
+    }>
+  >()
+
+  for (const p of productRows) {
+    const list = productsByNameId.get(p.productNameId) ?? []
+    list.push(p)
+    productsByNameId.set(p.productNameId, list)
+  }
+
+  return c.json({
+    data: nameRows.map((row) => {
+      const variants = productsByNameId.get(row.id) ?? []
+      const karungProducts = variants
+        .filter((vItem) => vItem.type === 'karung' && vItem.isActive)
+        .sort((a, b) => b.contentSize - a.contentSize)
+        .map((vItem) => ({
+          id: vItem.id,
+          size: vItem.contentSize,
+          sellPrice: vItem.sellPrice,
+          label: formatProductLabel({
+            productName: row.name,
+            type: 'karung',
+            contentSize: vItem.contentSize,
+          }),
+        }))
+
+      return {
+        id: row.id,
+        name: row.name,
+        baseUnit: row.baseUnit,
+        stock: Number(row.stock),
+        productCount: variants.length,
+        existingKarungSizes: variants
+          .filter((vItem) => vItem.type === 'karung')
+          .map((vItem) => vItem.contentSize),
+        karungProducts,
+        createdAt: row.createdAt.toISOString(),
+        updatedAt: row.updatedAt.toISOString(),
+      }
+    }),
+  })
+})
+
+// Ubah nama barang (otomatis memperbarui label semua barang di bawah nama tersebut)
+productsApi.patch('/names/:id', async (c) => {
+  if (!isDatabaseConfigured()) {
+    return c.json({ message: 'Database belum dikonfigurasi.' }, 503)
+  }
+
+  const id = c.req.param('id')
+  if (!isValidUuid(id)) {
+    return c.json({ message: 'Nama barang tidak ditemukan.' }, 404)
+  }
+
+  let body: unknown
+  try {
+    body = await c.req.json()
+  } catch {
+    return c.json({ message: 'Format data nama barang tidak valid.' }, 400)
+  }
+
+  const parsed = v.safeParse(productNameFormSchema, body)
+  if (!parsed.success) {
+    return c.json(
+      {
+        message: 'Periksa kembali nama barang.',
+        fieldErrors: collectFieldErrors(parsed.issues),
+      },
+      400,
+    )
+  }
+
+  const { name } = parsed.output
+  const db = getDb()
+
+  const result = await db.transaction(async (tx) => {
+    const [existing] = await tx
+      .select({ id: schema.productNames.id })
+      .from(schema.productNames)
+      .where(eq(schema.productNames.id, id))
+      .limit(1)
+
+    if (!existing) {
+      return {
+        ok: false as const,
+        status: 404 as const,
+        message: 'Nama barang tidak ditemukan.',
+      }
+    }
+
+    const duplicate = await tx
+      .select({ id: schema.productNames.id })
+      .from(schema.productNames)
+      .where(
+        and(
+          sql`lower(${schema.productNames.name}) = lower(${name})`,
+          ne(schema.productNames.id, id),
+        ),
+      )
+      .limit(1)
+
+    if (duplicate.length > 0) {
+      return {
+        ok: false as const,
+        status: 409 as const,
+        message: `Nama barang "${name}" sudah terdaftar.`,
+        fieldErrors: {
+          name: `Nama barang "${name}" sudah digunakan.`,
+        },
+      }
+    }
+
+    const [updated] = await tx
+      .update(schema.productNames)
+      .set({
+        name,
+        updatedAt: new Date(),
+      })
+      .where(eq(schema.productNames.id, id))
+      .returning({
+        id: schema.productNames.id,
+        name: schema.productNames.name,
+        baseUnit: schema.productNames.baseUnit,
+        stock: schema.productNames.stock,
+      })
+
+    return {
+      ok: true as const,
+      data: {
+        id: updated.id,
+        name: updated.name,
+        baseUnit: updated.baseUnit,
+        stock: Number(updated.stock),
+      },
+    }
+  })
+
+  if (!result.ok) {
+    return c.json(
+      { message: result.message, fieldErrors: result.fieldErrors },
+      result.status,
+    )
+  }
+
+  return c.json({ data: result.data })
+})
+
+// Hapus nama barang (hanya boleh jika tidak lagi dipakai barang mana pun)
+productsApi.delete('/names/:id', async (c) => {
+  if (!isDatabaseConfigured()) {
+    return c.json({ message: 'Database belum dikonfigurasi.' }, 503)
+  }
+
+  const id = c.req.param('id')
+  if (!isValidUuid(id)) {
+    return c.json({ message: 'Nama barang tidak ditemukan.' }, 404)
+  }
+
+  const db = getDb()
+
+  try {
+    const result = await db.transaction(async (tx) => {
+      const [existing] = await tx
+        .select({
+          id: schema.productNames.id,
+          name: schema.productNames.name,
+        })
+        .from(schema.productNames)
+        .where(eq(schema.productNames.id, id))
+        .limit(1)
+
+      if (!existing) {
+        return {
+          ok: false as const,
+          status: 404 as const,
+          message: 'Nama barang tidak ditemukan.',
+        }
+      }
+
+      const [linkedCountRow] = await tx
+        .select({ total: count() })
+        .from(schema.products)
+        .where(eq(schema.products.productNameId, id))
+
+      const linkedCount = Number(linkedCountRow?.total ?? 0)
+      if (linkedCount > 0) {
+        return {
+          ok: false as const,
+          status: 409 as const,
+          message: `Nama barang "${existing.name}" tidak dapat dihapus karena masih dipakai oleh ${linkedCount} barang.`,
+        }
+      }
+
+      await tx
+        .delete(schema.productNames)
+        .where(eq(schema.productNames.id, id))
+
+      return { ok: true as const, name: existing.name }
+    })
+
+    if (!result.ok) {
+      return c.json({ message: result.message }, result.status)
+    }
+
+    return c.json({ ok: true, id, name: result.name })
+  } catch (error) {
+    if (isForeignKeyViolation(error)) {
+      return c.json(
+        { message: 'Nama barang masih dipakai oleh daftar barang.' },
+        409,
+      )
+    }
+    throw error
+  }
+})
+
+// Tambah barang baru (mendukung nama baru atomik, 6 jenis barang, multi-input karung, dan stok awal -> stock_entries hari ini)
 productsApi.post('/', async (c) => {
   if (!isDatabaseConfigured()) {
     return c.json({ message: 'Database belum dikonfigurasi.' }, 503)
@@ -133,7 +483,7 @@ productsApi.post('/', async (c) => {
     return c.json({ message: 'Format data barang tidak valid.' }, 400)
   }
 
-  const parsed = v.safeParse(productFormSchema, body)
+  const parsed = v.safeParse(createProductSchema, body)
   if (!parsed.success) {
     return c.json(
       {
@@ -144,74 +494,335 @@ productsApi.post('/', async (c) => {
     )
   }
 
-  const { name, unit, sellPrice } = parsed.output
-  const db = getDb()
-
-  const result = await db.transaction(async (tx) => {
-    const duplicate = await tx
-      .select({ id: schema.products.id })
-      .from(schema.products)
-      .where(
-        and(
-          sql`lower(${schema.products.name}) = lower(${name})`,
-          eq(schema.products.unit, unit),
-        ),
-      )
-      .limit(1)
-
-    if (duplicate.length > 0) {
-      return {
-        ok: false as const,
-        status: 409 as const,
-        message: `Barang "${name}" dengan satuan ${unit} sudah ada.`,
-        fieldErrors: {
-          name: `Barang dengan nama dan satuan ${unit} ini sudah terdaftar.`,
-        },
-      }
-    }
-
-    const [created] = await tx
-      .insert(schema.products)
-      .values({
-        name,
-        unit,
-        sellPrice,
-        stock: 0,
-      })
-      .returning({
-        id: schema.products.id,
-        name: schema.products.name,
-        unit: schema.products.unit,
-        sellPrice: schema.products.sellPrice,
-        stock: schema.products.stock,
-        createdAt: schema.products.createdAt,
-        updatedAt: schema.products.updatedAt,
-      })
-
-    return {
-      ok: true as const,
-      data: {
-        ...created,
-        createdAt: created.createdAt.toISOString(),
-        updatedAt: created.updatedAt.toISOString(),
-      },
-    }
-  })
-
-  if (!result.ok) {
+  const input = parsed.output
+  if (input.productNameId && !isValidUuid(input.productNameId)) {
     return c.json(
       {
-        message: result.message,
-        fieldErrors: result.fieldErrors,
+        message: 'Nama barang yang dipilih tidak valid.',
+        fieldErrors: { productNameId: 'Nama barang tidak valid.' },
       },
-      result.status,
+      400,
     )
   }
 
-  return c.json({ data: result.data }, 201)
+  const derivedBaseUnit = getBaseUnitForType(input.type)
+  const session = getAuthSession(c)
+  const todayWita = getTodayWita()
+  const db = getDb()
+
+  // Susun daftar item barang yang akan dibuat
+  const itemsToCreate: Array<{
+    type: schema.ProductType
+    contentSize: number
+    sellPrice: number
+    initialStock: number
+  }> = []
+
+  if (isKarungType(input.type)) {
+    for (const row of input.karungRows) {
+      if (row.sellPrice !== null && row.sellPrice > 0) {
+        const initStock = row.initialStock ?? 0
+        if (!isValidContentSizeForType('karung', row.size)) {
+          return c.json(
+            { message: 'Ukuran karung hanya boleh 50, 25, 10, atau 5 kg.' },
+            400,
+          )
+        }
+        if (!isValidQuantityForType('karung', initStock, { allowZero: true })) {
+          return c.json(
+            {
+              message: `Jumlah karung ${row.size} kg harus bilangan bulat 0 atau lebih.`,
+            },
+            400,
+          )
+        }
+        itemsToCreate.push({
+          type: 'karung',
+          contentSize: row.size,
+          sellPrice: row.sellPrice,
+          initialStock: initStock,
+        })
+      }
+    }
+  } else {
+    const contentSize = isCustomContentType(input.type)
+      ? (input.contentSize ?? 0)
+      : 1
+    const sellPrice = input.sellPrice ?? 0
+    const initialStock = input.initialStock ?? 0
+
+    if (!isValidContentSizeForType(input.type, contentSize)) {
+      return c.json(
+        {
+          message: `Isi untuk jenis ${input.type} tidak valid.`,
+          fieldErrors: { contentSize: `Isi untuk jenis ${input.type} tidak valid.` },
+        },
+        400,
+      )
+    }
+    if (
+      !isValidQuantityForType(input.type, initialStock, { allowZero: true })
+    ) {
+      return c.json(
+        {
+          message:
+            input.type === 'kg'
+              ? 'Stok awal kg maksimal 1 angka di belakang koma (mis. 0,5).'
+              : `Stok awal ${input.type} harus berupa bilangan bulat 0 atau lebih.`,
+          fieldErrors: {
+            initialStock: 'Format stok awal tidak sesuai jenis barang.',
+          },
+        },
+        400,
+      )
+    }
+
+    itemsToCreate.push({
+      type: input.type,
+      contentSize,
+      sellPrice,
+      initialStock,
+    })
+  }
+
+  if (itemsToCreate.length === 0) {
+    return c.json(
+      { message: 'Minimal satu barang harus diisi sebelum disimpan.' },
+      400,
+    )
+  }
+
+  try {
+    const result = await db.transaction(async (tx) => {
+      // 1. Selesaikan atau buat nama barang secara atomik
+      let productNameRow: {
+        id: string
+        name: string
+        baseUnit: schema.BaseUnit
+        stock: string
+      }
+
+      if (input.productNameId) {
+        const [found] = await tx
+          .select({
+            id: schema.productNames.id,
+            name: schema.productNames.name,
+            baseUnit: schema.productNames.baseUnit,
+            stock: schema.productNames.stock,
+          })
+          .from(schema.productNames)
+          .where(eq(schema.productNames.id, input.productNameId))
+          .for('update')
+
+        if (!found) {
+          return {
+            ok: false as const,
+            status: 404 as const,
+            message: 'Nama barang yang dipilih tidak ditemukan.',
+            fieldErrors: { productNameId: 'Nama barang tidak ditemukan.' },
+          }
+        }
+
+        if (found.baseUnit !== derivedBaseUnit) {
+          return {
+            ok: false as const,
+            status: 409 as const,
+            message: `Nama barang "${found.name}" memakai satuan dasar ${found.baseUnit}, tidak bisa digabung dengan jenis ${input.type} (satuan dasar ${derivedBaseUnit}).`,
+            fieldErrors: {
+              type: `Pilih jenis dengan satuan dasar ${found.baseUnit}.`,
+            },
+          }
+        }
+
+        productNameRow = found
+      } else {
+        const [existingByName] = await tx
+          .select({
+            id: schema.productNames.id,
+            name: schema.productNames.name,
+            baseUnit: schema.productNames.baseUnit,
+            stock: schema.productNames.stock,
+          })
+          .from(schema.productNames)
+          .where(
+            sql`lower(${schema.productNames.name}) = lower(${input.newProductName})`,
+          )
+          .for('update')
+
+        if (existingByName) {
+          if (existingByName.baseUnit !== derivedBaseUnit) {
+            return {
+              ok: false as const,
+              status: 409 as const,
+              message: `Nama barang "${existingByName.name}" sudah ada dengan satuan dasar ${existingByName.baseUnit}, tidak cocok dengan jenis ${input.type} (satuan dasar ${derivedBaseUnit}).`,
+              fieldErrors: {
+                type: `Nama ini sudah memakai satuan dasar ${existingByName.baseUnit}.`,
+              },
+            }
+          }
+          productNameRow = existingByName
+        } else {
+          const [createdName] = await tx
+            .insert(schema.productNames)
+            .values({
+              name: input.newProductName,
+              baseUnit: derivedBaseUnit,
+              stock: '0.0',
+            })
+            .returning({
+              id: schema.productNames.id,
+              name: schema.productNames.name,
+              baseUnit: schema.productNames.baseUnit,
+              stock: schema.productNames.stock,
+            })
+
+          productNameRow = createdName
+        }
+      }
+
+      // 2. Pastikan kombinasi (nama, jenis, isi) belum terdaftar
+      const existingProducts = await tx
+        .select({
+          type: schema.products.type,
+          contentSize: schema.products.contentSize,
+        })
+        .from(schema.products)
+        .where(eq(schema.products.productNameId, productNameRow.id))
+
+      for (const item of itemsToCreate) {
+        const isDuplicate = existingProducts.some(
+          (ep) => ep.type === item.type && ep.contentSize === item.contentSize,
+        )
+        if (isDuplicate) {
+          const duplicateLabel = formatProductLabel({
+            productName: productNameRow.name,
+            type: item.type,
+            contentSize: item.contentSize,
+          })
+          return {
+            ok: false as const,
+            status: 409 as const,
+            message: `Barang "${duplicateLabel}" sudah terdaftar.`,
+            fieldErrors: {
+              [isKarungType(item.type) ? 'karungRows' : 'type']:
+                `Barang "${duplicateLabel}" sudah terdaftar.`,
+            },
+          }
+        }
+      }
+
+      // 3. Simpan barang + catat stok awal sebagai barang masuk bertanggal hari ini (WITA)
+      const createdProducts: Array<{
+        id: string
+        label: string
+        type: schema.ProductType
+        contentSize: number
+        sellPrice: number
+        initialStock: number
+        baseQuantityAdded: number
+      }> = []
+
+      let totalAddedBaseTenths = 0
+
+      for (const item of itemsToCreate) {
+        const [created] = await tx
+          .insert(schema.products)
+          .values({
+            productNameId: productNameRow.id,
+            type: item.type,
+            contentSize: item.contentSize,
+            sellPrice: item.sellPrice,
+            isActive: true,
+          })
+          .returning({
+            id: schema.products.id,
+            type: schema.products.type,
+            contentSize: schema.products.contentSize,
+            sellPrice: schema.products.sellPrice,
+          })
+
+        let baseQtyAdded = 0
+        if (item.initialStock > 0) {
+          baseQtyAdded = calculateBaseQuantity(
+            item.initialStock,
+            item.contentSize,
+          )
+          totalAddedBaseTenths += toTenths(baseQtyAdded)
+
+          await tx.insert(schema.stockEntries).values({
+            productId: created.id,
+            quantity: toNumericString(item.initialStock),
+            contentSize: item.contentSize,
+            baseQuantity: toNumericString(baseQtyAdded),
+            entryDate: todayWita,
+            createdBy: session.user.id,
+          })
+        }
+
+        createdProducts.push({
+          id: created.id,
+          label: formatProductLabel({
+            productName: productNameRow.name,
+            type: created.type,
+            contentSize: created.contentSize,
+          }),
+          type: created.type,
+          contentSize: created.contentSize,
+          sellPrice: created.sellPrice,
+          initialStock: item.initialStock,
+          baseQuantityAdded: baseQtyAdded,
+        })
+      }
+
+      let finalStock = Number(productNameRow.stock)
+      if (totalAddedBaseTenths > 0) {
+        const addedBaseStr = toNumericString(fromTenths(totalAddedBaseTenths))
+        const [updatedName] = await tx
+          .update(schema.productNames)
+          .set({
+            stock: sql`${schema.productNames.stock} + ${addedBaseStr}::numeric`,
+            updatedAt: new Date(),
+          })
+          .where(eq(schema.productNames.id, productNameRow.id))
+          .returning({ stock: schema.productNames.stock })
+
+        finalStock = Number(updatedName.stock)
+      }
+
+      return {
+        ok: true as const,
+        data: {
+          productNameId: productNameRow.id,
+          productName: productNameRow.name,
+          baseUnit: productNameRow.baseUnit,
+          stock: finalStock,
+          createdCount: createdProducts.length,
+          totalBaseQuantityAdded: fromTenths(totalAddedBaseTenths),
+          products: createdProducts,
+        },
+      }
+    })
+
+    if (!result.ok) {
+      return c.json(
+        { message: result.message, fieldErrors: result.fieldErrors },
+        result.status,
+      )
+    }
+
+    return c.json({ data: result.data }, 201)
+  } catch (error) {
+    if (isUniqueViolation(error)) {
+      return c.json(
+        { message: 'Kombinasi nama barang, jenis, dan isi sudah terdaftar.' },
+        409,
+      )
+    }
+    throw error
+  }
 })
 
-// Ubah data barang (nama, satuan, harga jual; stok tidak diubah dari sini sesuai A1)
+// Ubah satu barang (harga jual selalu bisa; jenis & isi hanya bisa diubah jika belum punya riwayat)
 productsApi.patch('/:id', async (c) => {
   if (!isDatabaseConfigured()) {
     return c.json({ message: 'Database belum dikonfigurasi.' }, 503)
@@ -229,7 +840,7 @@ productsApi.patch('/:id', async (c) => {
     return c.json({ message: 'Format data barang tidak valid.' }, 400)
   }
 
-  const parsed = v.safeParse(productFormSchema, body)
+  const parsed = v.safeParse(updateProductSchema, body)
   if (!parsed.success) {
     return c.json(
       {
@@ -240,13 +851,28 @@ productsApi.patch('/:id', async (c) => {
     )
   }
 
-  const { name, unit, sellPrice } = parsed.output
+  const { type, contentSize, sellPrice } = parsed.output
+  const derivedBaseUnit = getBaseUnitForType(type)
   const db = getDb()
 
   const result = await db.transaction(async (tx) => {
     const [existing] = await tx
-      .select({ id: schema.products.id })
+      .select({
+        id: schema.products.id,
+        productNameId: schema.products.productNameId,
+        type: schema.products.type,
+        contentSize: schema.products.contentSize,
+        sellPrice: schema.products.sellPrice,
+        isActive: schema.products.isActive,
+        productName: schema.productNames.name,
+        baseUnit: schema.productNames.baseUnit,
+        stock: schema.productNames.stock,
+      })
       .from(schema.products)
+      .innerJoin(
+        schema.productNames,
+        eq(schema.products.productNameId, schema.productNames.id),
+      )
       .where(eq(schema.products.id, id))
       .limit(1)
 
@@ -258,25 +884,91 @@ productsApi.patch('/:id', async (c) => {
       }
     }
 
+    const [stockEntryCountRows, saleItemCountRows] = await Promise.all([
+      tx
+        .select({ total: count() })
+        .from(schema.stockEntries)
+        .where(eq(schema.stockEntries.productId, id)),
+      tx
+        .select({ total: count() })
+        .from(schema.saleItems)
+        .where(eq(schema.saleItems.productId, id)),
+    ])
+
+    const hasHistory =
+      Number(stockEntryCountRows[0]?.total ?? 0) > 0 ||
+      Number(saleItemCountRows[0]?.total ?? 0) > 0
+
+    const isChangingStructure =
+      type !== existing.type || contentSize !== existing.contentSize
+
+    if (hasHistory && isChangingStructure) {
+      return {
+        ok: false as const,
+        status: 409 as const,
+        message:
+          'Jenis dan isi barang tidak boleh diubah karena barang sudah memiliki riwayat. Anda hanya dapat mengubah harga jual.',
+        fieldErrors: {
+          type: 'Tidak dapat mengubah jenis/isi barang yang sudah berriwayat.',
+        },
+      }
+    }
+
+    if (derivedBaseUnit !== existing.baseUnit) {
+      const [siblingRows] = await tx
+        .select({ total: count() })
+        .from(schema.products)
+        .where(
+          and(
+            eq(schema.products.productNameId, existing.productNameId),
+            ne(schema.products.id, id),
+          ),
+        )
+
+      const siblingCount = Number(siblingRows?.total ?? 0)
+      if (siblingCount > 0 || Number(existing.stock) > 0) {
+        return {
+          ok: false as const,
+          status: 409 as const,
+          message: `Nama barang "${existing.productName}" memakai satuan dasar ${existing.baseUnit}, tidak cocok dengan jenis ${type} (satuan dasar ${derivedBaseUnit}).`,
+          fieldErrors: {
+            type: `Pilih jenis dengan satuan dasar ${existing.baseUnit}.`,
+          },
+        }
+      }
+
+      // Tidak punya saudara & stok masih 0 -> satuan dasar nama barang boleh disesuaikan
+      await tx
+        .update(schema.productNames)
+        .set({ baseUnit: derivedBaseUnit, updatedAt: new Date() })
+        .where(eq(schema.productNames.id, existing.productNameId))
+    }
+
     const duplicate = await tx
       .select({ id: schema.products.id })
       .from(schema.products)
       .where(
         and(
-          sql`lower(${schema.products.name}) = lower(${name})`,
-          eq(schema.products.unit, unit),
+          eq(schema.products.productNameId, existing.productNameId),
+          eq(schema.products.type, type),
+          eq(schema.products.contentSize, contentSize),
           ne(schema.products.id, id),
         ),
       )
       .limit(1)
 
     if (duplicate.length > 0) {
+      const duplicateLabel = formatProductLabel({
+        productName: existing.productName,
+        type,
+        contentSize,
+      })
       return {
         ok: false as const,
         status: 409 as const,
-        message: `Barang "${name}" dengan satuan ${unit} sudah ada.`,
+        message: `Barang "${duplicateLabel}" sudah terdaftar.`,
         fieldErrors: {
-          name: `Barang dengan nama dan satuan ${unit} ini sudah terdaftar.`,
+          type: `Kombinasi "${duplicateLabel}" sudah ada.`,
         },
       }
     }
@@ -284,18 +976,19 @@ productsApi.patch('/:id', async (c) => {
     const [updated] = await tx
       .update(schema.products)
       .set({
-        name,
-        unit,
+        type,
+        contentSize,
         sellPrice,
         updatedAt: new Date(),
       })
       .where(eq(schema.products.id, id))
       .returning({
         id: schema.products.id,
-        name: schema.products.name,
-        unit: schema.products.unit,
+        productNameId: schema.products.productNameId,
+        type: schema.products.type,
+        contentSize: schema.products.contentSize,
         sellPrice: schema.products.sellPrice,
-        stock: schema.products.stock,
+        isActive: schema.products.isActive,
         createdAt: schema.products.createdAt,
         updatedAt: schema.products.updatedAt,
       })
@@ -303,7 +996,21 @@ productsApi.patch('/:id', async (c) => {
     return {
       ok: true as const,
       data: {
-        ...updated,
+        id: updated.id,
+        productNameId: updated.productNameId,
+        productName: existing.productName,
+        label: formatProductLabel({
+          productName: existing.productName,
+          type: updated.type,
+          contentSize: updated.contentSize,
+        }),
+        type: updated.type,
+        contentSize: updated.contentSize,
+        baseUnit: derivedBaseUnit,
+        sellPrice: updated.sellPrice,
+        stock: Number(existing.stock),
+        isActive: updated.isActive,
+        hasHistory,
         createdAt: updated.createdAt.toISOString(),
         updatedAt: updated.updatedAt.toISOString(),
       },
@@ -312,10 +1019,7 @@ productsApi.patch('/:id', async (c) => {
 
   if (!result.ok) {
     return c.json(
-      {
-        message: result.message,
-        fieldErrors: result.fieldErrors,
-      },
+      { message: result.message, fieldErrors: result.fieldErrors },
       result.status,
     )
   }
@@ -323,7 +1027,50 @@ productsApi.patch('/:id', async (c) => {
   return c.json({ data: result.data })
 })
 
-// Hapus barang (keputusan B1: ditolak jika sudah punya riwayat transaksi atau barang masuk)
+// Aktifkan / nonaktifkan barang (solusi aman untuk barang yang sudah memiliki riwayat)
+productsApi.patch('/:id/status', async (c) => {
+  if (!isDatabaseConfigured()) {
+    return c.json({ message: 'Database belum dikonfigurasi.' }, 503)
+  }
+
+  const id = c.req.param('id')
+  if (!isValidUuid(id)) {
+    return c.json({ message: 'Barang tidak ditemukan.' }, 404)
+  }
+
+  let body: unknown
+  try {
+    body = await c.req.json()
+  } catch {
+    return c.json({ message: 'Format data status tidak valid.' }, 400)
+  }
+
+  const parsed = v.safeParse(updateProductStatusSchema, body)
+  if (!parsed.success) {
+    return c.json({ message: 'Status aktif tidak valid.' }, 400)
+  }
+
+  const db = getDb()
+  const [updated] = await db
+    .update(schema.products)
+    .set({
+      isActive: parsed.output.isActive,
+      updatedAt: new Date(),
+    })
+    .where(eq(schema.products.id, id))
+    .returning({
+      id: schema.products.id,
+      isActive: schema.products.isActive,
+    })
+
+  if (!updated) {
+    return c.json({ message: 'Barang tidak ditemukan.' }, 404)
+  }
+
+  return c.json({ data: updated })
+})
+
+// Hapus barang (ditolak jika sudah punya riwayat transaksi atau barang masuk, sarankan nonaktifkan)
 productsApi.delete('/:id', async (c) => {
   if (!isDatabaseConfigured()) {
     return c.json({ message: 'Database belum dikonfigurasi.' }, 503)
@@ -341,9 +1088,15 @@ productsApi.delete('/:id', async (c) => {
       const [existing] = await tx
         .select({
           id: schema.products.id,
-          name: schema.products.name,
+          type: schema.products.type,
+          contentSize: schema.products.contentSize,
+          productName: schema.productNames.name,
         })
         .from(schema.products)
+        .innerJoin(
+          schema.productNames,
+          eq(schema.products.productNameId, schema.productNames.id),
+        )
         .where(eq(schema.products.id, id))
         .limit(1)
 
@@ -354,6 +1107,12 @@ productsApi.delete('/:id', async (c) => {
           message: 'Barang tidak ditemukan.',
         }
       }
+
+      const label = formatProductLabel({
+        productName: existing.productName,
+        type: existing.type,
+        contentSize: existing.contentSize,
+      })
 
       const [stockEntryCountRows, saleItemCountRows] = await Promise.all([
         tx
@@ -373,7 +1132,7 @@ productsApi.delete('/:id', async (c) => {
         return {
           ok: false as const,
           status: 409 as const,
-          message: `Barang "${existing.name}" tidak dapat dihapus karena sudah memiliki riwayat transaksi atau barang masuk.`,
+          message: `Barang "${label}" tidak dapat dihapus karena sudah memiliki riwayat barang masuk atau transaksi. Gunakan tombol Nonaktifkan agar riwayat tetap utuh.`,
         }
       }
 
@@ -381,7 +1140,7 @@ productsApi.delete('/:id', async (c) => {
 
       return {
         ok: true as const,
-        name: existing.name,
+        label,
       }
     })
 
@@ -389,13 +1148,13 @@ productsApi.delete('/:id', async (c) => {
       return c.json({ message: result.message }, result.status)
     }
 
-    return c.json({ ok: true, id, name: result.name })
+    return c.json({ ok: true, id, label: result.label })
   } catch (error) {
     if (isForeignKeyViolation(error)) {
       return c.json(
         {
           message:
-            'Barang tidak dapat dihapus karena sudah memiliki riwayat transaksi atau barang masuk.',
+            'Barang tidak dapat dihapus karena sudah memiliki riwayat. Gunakan tombol Nonaktifkan agar riwayat tetap utuh.',
         },
         409,
       )

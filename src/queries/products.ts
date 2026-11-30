@@ -6,33 +6,67 @@ import {
   useQueryClient,
 } from '@tanstack/react-query'
 import { apiClient } from '@/lib/api-client'
+import type { BaseUnit, ProductType } from '@/lib/products'
 import type {
-  ProductFormOutput,
-  ProductUnit,
+  CreateProductInput,
+  ProductNameFormOutput,
   ProductsListSearch,
+  UpdateProductInput,
 } from '@/validators/products'
+import { stockEntriesKeys } from './stock-entries'
 
 export const productsKeys = {
   all: ['products'] as const,
   lists: () => [...productsKeys.all, 'list'] as const,
   list: (params: ProductsListSearch) => [...productsKeys.lists(), params] as const,
   options: () => [...productsKeys.all, 'options'] as const,
+  names: () => [...productsKeys.all, 'names'] as const,
 }
 
 export interface ProductOption {
   id: string
-  name: string
-  unit: ProductUnit
+  productNameId: string
+  productName: string
+  label: string
+  type: ProductType
+  contentSize: number
+  baseUnit: BaseUnit
   sellPrice: number
   stock: number
+  isActive: boolean
 }
 
 export interface ProductItem {
   id: string
-  name: string
-  unit: ProductUnit
+  productNameId: string
+  productName: string
+  label: string
+  type: ProductType
+  contentSize: number
+  baseUnit: BaseUnit
   sellPrice: number
   stock: number
+  isActive: boolean
+  hasHistory: boolean
+  createdAt: string
+  updatedAt: string
+}
+
+export interface ProductNameKarungVariant {
+  id: string
+  size: number
+  sellPrice: number
+  label: string
+}
+
+export interface ProductNameItem {
+  id: string
+  name: string
+  baseUnit: BaseUnit
+  stock: number
+  productCount: number
+  existingKarungSizes: Array<number>
+  karungProducts: Array<ProductNameKarungVariant>
   createdAt: string
   updatedAt: string
 }
@@ -44,14 +78,34 @@ export interface ProductsListResponse {
   pageSize: number
 }
 
-export interface ProductMutationResponse {
+export interface CreateProductResponse {
+  data: {
+    productNameId: string
+    productName: string
+    baseUnit: BaseUnit
+    stock: number
+    createdCount: number
+    totalBaseQuantityAdded: number
+    products: Array<{
+      id: string
+      label: string
+      type: ProductType
+      contentSize: number
+      sellPrice: number
+      initialStock: number
+      baseQuantityAdded: number
+    }>
+  }
+}
+
+export interface UpdateProductResponse {
   data: ProductItem
 }
 
 export interface DeleteProductResponse {
   ok: true
   id: string
-  name: string
+  label: string
 }
 
 export const productsListQueryOptions = (params: ProductsListSearch) =>
@@ -81,14 +135,29 @@ export function useProductOptionsQuery() {
   return useQuery(productOptionsQueryOptions())
 }
 
+export const productNamesQueryOptions = () =>
+  queryOptions({
+    queryKey: productsKeys.names(),
+    queryFn: () =>
+      apiClient.get<{ data: Array<ProductNameItem> }>('/api/products/names'),
+    select: (res) => res.data,
+  })
+
+export function useProductNamesQuery() {
+  return useQuery(productNamesQueryOptions())
+}
+
 export function useCreateProductMutation() {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: (payload: ProductFormOutput) =>
-      apiClient.post<ProductMutationResponse>('/api/products', payload),
+    mutationFn: (payload: CreateProductInput) =>
+      apiClient.post<CreateProductResponse>('/api/products', payload),
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: productsKeys.all })
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: productsKeys.all }),
+        queryClient.invalidateQueries({ queryKey: stockEntriesKeys.all }),
+      ])
     },
   })
 }
@@ -102,8 +171,23 @@ export function useUpdateProductMutation() {
       payload,
     }: {
       id: string
-      payload: ProductFormOutput
-    }) => apiClient.patch<ProductMutationResponse>(`/api/products/${id}`, payload),
+      payload: UpdateProductInput
+    }) => apiClient.patch<UpdateProductResponse>(`/api/products/${id}`, payload),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: productsKeys.all })
+    },
+  })
+}
+
+export function useToggleProductStatusMutation() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: ({ id, isActive }: { id: string; isActive: boolean }) =>
+      apiClient.patch<{ data: { id: string; isActive: boolean } }>(
+        `/api/products/${id}/status`,
+        { isActive },
+      ),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: productsKeys.all })
     },
@@ -116,6 +200,43 @@ export function useDeleteProductMutation() {
   return useMutation({
     mutationFn: (id: string) =>
       apiClient.delete<DeleteProductResponse>(`/api/products/${id}`),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: productsKeys.all })
+    },
+  })
+}
+
+export function useRenameProductNameMutation() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: ({
+      id,
+      payload,
+    }: {
+      id: string
+      payload: ProductNameFormOutput
+    }) =>
+      apiClient.patch<{
+        data: { id: string; name: string; baseUnit: BaseUnit; stock: number }
+      }>(`/api/products/names/${id}`, payload),
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: productsKeys.all }),
+        queryClient.invalidateQueries({ queryKey: stockEntriesKeys.all }),
+      ])
+    },
+  })
+}
+
+export function useDeleteProductNameMutation() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (id: string) =>
+      apiClient.delete<{ ok: true; id: string; name: string }>(
+        `/api/products/names/${id}`,
+      ),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: productsKeys.all })
     },

@@ -101,7 +101,7 @@ Keputusan yang disarankan:
 - Stok disimpan **per nama barang** (`product_names`) dalam satuan dasar, bukan per barang. Jumlah dasar = jumlah × isi. Contoh: 3 dus isi 12 = 36 pcs, 3 karung 50 kg = 150 kg.
 - `isi` dan jumlah dasar disalin ke `stock_entries` dan `sale_items` saat dicatat, supaya riwayat tidak berubah jika barang diubah.
 - Satuan dasar diturunkan dari jenis: pcs dan dus menjadi pcs, butir dan rak menjadi butir, kg dan karung menjadi kg.
-- [Apakah stok dan jumlah boleh desimal (misalnya kg eceran): belum ditentukan. Agent wajib bertanya.]
+- Stok dan jumlah boleh memakai 1 angka di belakang koma (kelipatan `0,1`, disimpan sebagai `numeric(12, 1)`) **khusus untuk jenis `kg`** (dan stok satuan dasar `kg`). Jenis lain (`pcs`, `butir`, `dus`, `rak`, `karung`) tetap bilangan bulat.
 - Sisa utang **dihitung** dari total transaksi berstatus utang dikurangi total `debt_payments`, bukan disimpan sebagai angka terpisah.
 
 ## 6. Aturan Bisnis di Sisi Server
@@ -316,7 +316,8 @@ Satu form untuk tambah dan edit, ditampilkan di dalam `Modal`. Aturan bisnisnya 
 - Label barang di seluruh aplikasi memakai format: nama, jenis, lalu isi atau ukuran (misalnya "Mie Instan dus isi 12 pcs", "Beras karung 25 kg", "Telur butir").
 - Daftar barang menampilkan tiap barang (label dan harga jual) beserta stok nama barang itu dalam satuan dasar.
 - Form barang masuk dan kasir menampilkan hasil konversi sebelum disimpan (misalnya "3 dus × 12 = 36 pcs").
-- [Belum ditentukan: apakah nama, jenis, dan isi boleh diubah setelah barang punya riwayat. Agent wajib bertanya.]
+- **Aturan ubah & hapus:** setelah barang memiliki riwayat (barang masuk atau transaksi), jenis dan isi tidak boleh diubah (hanya harga jual yang boleh diubah), dan penghapusan ditolak dengan saran menonaktifkan barang (`is_active = false`). Nama barang boleh diubah lewat daftar nama barang, tetapi tidak boleh dihapus jika masih dipakai barang.
+- **Stok awal jenis satuan dasar (`pcs`, `butir`, `kg`):** memiliki kolom jumlah stok awal yang sama (nol atau lebih; `kg` boleh 1 angka desimal). Jika lebih dari nol, tercatat otomatis sebagai barang masuk bertanggal hari ini.
 
 ## 9. Konfigurasi dan Lingkungan
 
@@ -339,5 +340,5 @@ Cetak struk, pengingat WhatsApp, peringatan stok menipis, laporan dan grafik (Ta
 ## 12. Pertanyaan Terbuka
 
 - [ ] Perilaku saat batas jumlah kasir diturunkan di bawah jumlah akun aktif yang ada
-- [ ] Stok awal barang baru untuk jenis pcs, butir, dan kg, hapus barang yang punya riwayat, ubah jenis atau isi setelah ada riwayat, ubah atau hapus nama barang, dan jumlah desimal (kg eceran)
-- [ ] Kecocokan seluruh pustaka dengan Redact (diuji saat setup)
+- [x] Stok awal barang baru untuk jenis pcs, butir, dan kg, hapus barang yang punya riwayat, ubah jenis atau isi setelah ada riwayat, ubah atau hapus nama barang, dan jumlah desimal (kg eceran) — sudah diputuskan Project Owner.
+- [x] Kecocokan seluruh pustaka dengan Redact (diuji saat setup)

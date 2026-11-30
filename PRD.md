@@ -95,9 +95,11 @@ AI Builder diminta mengerjakan **hanya** fitur di bagian ini terlebih dahulu.
   - Jika jenis **dus** atau **rak** dipilih, muncul dua kolom isian: **isi per dus** atau **isi per rak** (jumlah pcs atau butir dalam satu dus atau rak), dan **jumlah dus** atau **jumlah rak** sebagai stok awal. Hasil konversi langsung ditampilkan di bawah isian (misalnya 3 dus × 12 = 36 pcs).
   - Jika jenis **karung** dipilih, muncul **multi input** (beberapa baris isian): satu baris untuk tiap ukuran (50 kg, 25 kg, 10 kg, 5 kg), masing-masing berisi **harga jual** per karung dan **jumlah karung** sebagai stok awal. Baris yang tidak dipakai dikosongkan. Satu kali simpan membuat satu barang untuk tiap baris yang diisi.
   - **Harga jual** untuk satu satuan jenis itu (untuk karung, harga jual diisi di tiap baris ukuran).
-- **Stok awal** untuk jenis **karung** diisi lewat kolom jumlah di tiap baris ukuran, dan untuk jenis **dus** dan **rak** lewat kolom jumlah dus atau jumlah rak. Stok awal dikonversi ke satuan dasar dan dicatat sebagai catatan barang masuk bertanggal hari ini.
-- **Mode ubah:** satu form hanya mengubah satu barang (satu ukuran karung), jadi multi input dan kolom jumlah stok awal hanya muncul saat tambah.
-- [Belum ditentukan: cara mengisi stok awal barang baru untuk jenis pcs, butir, dan kg, apa yang terjadi jika barang yang sudah punya riwayat dihapus, apakah jenis dan isi boleh diubah setelah barang punya riwayat, apakah nama barang boleh diubah atau dihapus dari daftar nama, dan apakah jumlah boleh desimal (misalnya kg eceran). AI Builder wajib bertanya kepada Project Owner sebelum mengerjakan bagian ini]
+- **Stok awal** tersedia untuk semua jenis barang (termasuk **pcs**, **butir**, dan **kg**, selain **dus**, **rak**, dan **karung**), bernilai nol atau lebih. Jika lebih dari nol, stok awal dikonversi ke satuan dasar dan dicatat otomatis sebagai catatan barang masuk bertanggal hari ini dalam satu transaksi yang sama dengan pembuatan barang.
+- **Mode ubah:** satu form hanya mengubah satu barang (satu ukuran karung), jadi multi input dan kolom jumlah stok awal hanya muncul saat tambah. Setelah barang memiliki riwayat (barang masuk atau transaksi), jenis dan isi tidak boleh diubah — hanya harga jual yang boleh diubah.
+- **Hapus & nonaktifkan barang:** barang yang belum punya riwayat boleh dihapus. Barang yang sudah punya riwayat ditolak untuk dihapus agar riwayat tetap utuh, dan disarankan untuk **dinonaktifkan** (bisa diaktifkan kembali kapan saja). Barang nonaktif tidak muncul di pilihan kasir dan barang masuk.
+- **Kelola nama barang:** nama barang boleh diubah (otomatis memperbarui tampilan semua barang di bawahnya). Nama barang yang masih dipakai oleh barang tidak boleh dihapus.
+- **Angka desimal:** jumlah dan stok boleh memakai 1 angka di belakang koma (kelipatan 0,1, misalnya 0,5 kg atau 1,5 kg) **khusus untuk jenis kg** (dan stok satuan dasar kg). Semua jenis lain (`pcs`, `butir`, `dus`, `rak`, `karung`) wajib bilangan bulat.
 
 **C. Catat Barang Masuk**
 - Form untuk mencatat barang masuk: barang (nama dan jenis), jumlah dalam jenis itu, tanggal.
@@ -249,10 +251,10 @@ Tech-stack ini ditetapkan oleh Project Owner dan **menggantikan** rekomendasi aw
 ## 7. Hal yang Masih Perlu Dilengkapi
 
 - [ ] Apa yang terjadi jika batas jumlah kasir diturunkan di bawah jumlah akun aktif yang ada
-- [ ] Cara mengisi stok awal barang baru untuk jenis pcs, butir, dan kg
-- [ ] Apa yang terjadi jika barang yang sudah punya riwayat dihapus
-- [ ] Apakah nama, jenis, dan isi boleh diubah setelah barang punya riwayat, dan apakah nama barang boleh diubah atau dihapus dari daftar nama
-- [ ] Apakah jumlah boleh desimal (misalnya kg eceran)
+- [x] Cara mengisi stok awal barang baru untuk jenis pcs, butir, dan kg
+- [x] Apa yang terjadi jika barang yang sudah punya riwayat dihapus
+- [x] Apakah nama, jenis, dan isi boleh diubah setelah barang punya riwayat, dan apakah nama barang boleh diubah atau dihapus dari daftar nama
+- [x] Apakah jumlah boleh desimal (misalnya kg eceran)
 
 ## 8. Catatan untuk AI Coding Builder
 

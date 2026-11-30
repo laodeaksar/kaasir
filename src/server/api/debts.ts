@@ -2,6 +2,7 @@ import { and, desc, eq, inArray, sql } from 'drizzle-orm'
 import { Hono } from 'hono'
 import * as v from 'valibot'
 import { formatRupiah } from '@/lib/format'
+import { calculateLineSubtotal, formatProductLabel } from '@/lib/products'
 import { getDb, isDatabaseConfigured } from '@/server/db'
 import * as schema from '@/server/db/schema'
 import {
@@ -321,9 +322,13 @@ debtsApi.get('/:customerId', async (c) => {
   const itemsBySaleId = new Map<
     string,
     Array<{
+      productLabel: string
       productName: string
-      unit: string
+      productType: schema.ProductType
+      contentSize: number
+      baseUnit: schema.BaseUnit
       quantity: number
+      baseQuantity: number
       unitPrice: number
       subtotal: number
     }>
@@ -333,9 +338,12 @@ debtsApi.get('/:customerId', async (c) => {
     const itemRows = await db
       .select({
         saleId: schema.saleItems.saleId,
-        productName: schema.products.name,
-        unit: schema.products.unit,
+        productName: schema.productNames.name,
+        baseUnit: schema.productNames.baseUnit,
+        productType: schema.products.type,
         quantity: schema.saleItems.quantity,
+        contentSize: schema.saleItems.contentSize,
+        baseQuantity: schema.saleItems.baseQuantity,
         unitPrice: schema.saleItems.unitPrice,
       })
       .from(schema.saleItems)
@@ -343,16 +351,29 @@ debtsApi.get('/:customerId', async (c) => {
         schema.products,
         eq(schema.saleItems.productId, schema.products.id),
       )
+      .innerJoin(
+        schema.productNames,
+        eq(schema.products.productNameId, schema.productNames.id),
+      )
       .where(inArray(schema.saleItems.saleId, saleIds))
 
     for (const item of itemRows) {
       const list = itemsBySaleId.get(item.saleId) ?? []
+      const qty = Number(item.quantity)
       list.push({
+        productLabel: formatProductLabel({
+          productName: item.productName,
+          type: item.productType,
+          contentSize: item.contentSize,
+        }),
         productName: item.productName,
-        unit: item.unit,
-        quantity: item.quantity,
+        productType: item.productType,
+        contentSize: item.contentSize,
+        baseUnit: item.baseUnit,
+        quantity: qty,
+        baseQuantity: Number(item.baseQuantity),
         unitPrice: item.unitPrice,
-        subtotal: item.quantity * item.unitPrice,
+        subtotal: calculateLineSubtotal(qty, item.unitPrice),
       })
       itemsBySaleId.set(item.saleId, list)
     }

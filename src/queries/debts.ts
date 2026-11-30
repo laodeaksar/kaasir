@@ -6,8 +6,8 @@ import {
   useQueryClient,
 } from '@tanstack/react-query'
 import { apiClient } from '@/lib/api-client'
+import type { BaseUnit, ProductType } from '@/lib/products'
 import type { DebtStatusFilter } from '@/validators/debts'
-import type { ProductUnit } from '@/validators/products'
 
 export const debtsKeys = {
   all: ['debts'] as const,
@@ -53,9 +53,13 @@ export interface UnpaidCustomerOption {
 }
 
 export interface DebtSaleItemDetail {
+  productLabel: string
   productName: string
-  unit: ProductUnit
+  productType: ProductType
+  contentSize: number
+  baseUnit: BaseUnit
   quantity: number
+  baseQuantity: number
   unitPrice: number
   subtotal: number
 }

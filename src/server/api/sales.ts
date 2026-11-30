@@ -1,6 +1,16 @@
-import { and, asc, count, desc, eq, gte, inArray, sql } from 'drizzle-orm'
+import { and, asc, count, desc, eq, inArray, sql } from 'drizzle-orm'
 import { Hono } from 'hono'
 import * as v from 'valibot'
+import {
+  calculateBaseQuantity,
+  calculateLineSubtotal,
+  formatProductLabel,
+  formatQuantity,
+  fromTenths,
+  isValidQuantityForType,
+  toNumericString,
+  toTenths,
+} from '@/lib/products'
 import { getDb, isDatabaseConfigured } from '@/server/db'
 import * as schema from '@/server/db/schema'
 import { createSaleSchema, salesListSearchSchema } from '@/validators/sales'
@@ -29,11 +39,12 @@ function collectFieldErrors(
 }
 
 export interface InsufficientStockItem {
-  productId: string
+  productNameId: string
   productName: string
-  unit: string
-  requestedQuantity: number
+  baseUnit: schema.BaseUnit
+  requestedBaseQuantity: number
   availableStock: number
+  involvedLabels: Array<string>
 }
 
 export const salesApi = new Hono<ApiEnv>()
@@ -83,10 +94,15 @@ salesApi.get('/', async (c) => {
   const itemsBySaleId = new Map<
     string,
     Array<{
+      productLabel: string
       productName: string
-      unit: string
+      productType: schema.ProductType
+      contentSize: number
+      baseUnit: schema.BaseUnit
       quantity: number
+      baseQuantity: number
       unitPrice: number
+      subtotal: number
     }>
   >()
 
@@ -94,9 +110,12 @@ salesApi.get('/', async (c) => {
     const itemRows = await db
       .select({
         saleId: schema.saleItems.saleId,
-        productName: schema.products.name,
-        unit: schema.products.unit,
+        productName: schema.productNames.name,
+        baseUnit: schema.productNames.baseUnit,
+        productType: schema.products.type,
         quantity: schema.saleItems.quantity,
+        contentSize: schema.saleItems.contentSize,
+        baseQuantity: schema.saleItems.baseQuantity,
         unitPrice: schema.saleItems.unitPrice,
       })
       .from(schema.saleItems)
@@ -104,15 +123,29 @@ salesApi.get('/', async (c) => {
         schema.products,
         eq(schema.saleItems.productId, schema.products.id),
       )
+      .innerJoin(
+        schema.productNames,
+        eq(schema.products.productNameId, schema.productNames.id),
+      )
       .where(inArray(schema.saleItems.saleId, saleIds))
 
     for (const item of itemRows) {
       const list = itemsBySaleId.get(item.saleId) ?? []
+      const qty = Number(item.quantity)
       list.push({
+        productLabel: formatProductLabel({
+          productName: item.productName,
+          type: item.productType,
+          contentSize: item.contentSize,
+        }),
         productName: item.productName,
-        unit: item.unit,
-        quantity: item.quantity,
+        productType: item.productType,
+        contentSize: item.contentSize,
+        baseUnit: item.baseUnit,
+        quantity: qty,
+        baseQuantity: Number(item.baseQuantity),
         unitPrice: item.unitPrice,
+        subtotal: calculateLineSubtotal(qty, item.unitPrice),
       })
       itemsBySaleId.set(item.saleId, list)
     }
@@ -139,8 +172,8 @@ salesApi.get('/', async (c) => {
 
 // Simpan transaksi penjualan secara atomik:
 // - Harga SELALU dibaca dari database (kiriman harga dari luar diabaikan)
-// - Cek stok semua barang mencukupi (termasuk stok 0) dengan row lock FOR UPDATE
-// - Simpan transaksi + isi transaksi (dengan salinan harga) + kurangi stok dalam 1 transaksi DB
+// - Jumlah dasar per NAMA BARANG dijumlahkan dulu sebelum dicek terhadap stok (dengan lock FOR UPDATE)
+// - Stok tidak pernah negatif; penjualan melebihi stok ditolak (409 INSUFFICIENT_STOCK)
 salesApi.post('/', async (c) => {
   if (!isDatabaseConfigured()) {
     return c.json({ message: 'Database belum dikonfigurasi.' }, 503)
@@ -171,8 +204,8 @@ salesApi.post('/', async (c) => {
 
   const { items, paymentStatus, customerId } = parsed.output
 
-  // Gabungkan barang yang sama jika dikirim lebih dari sekali agar cek stok akurat
-  const quantityByProductId = new Map<string, number>()
+  // Gabungkan barang yang sama jika dikirim lebih dari sekali (pakai persepuluhan agar presisi)
+  const quantityTenthsByProductId = new Map<string, number>()
   for (const item of items) {
     if (!isValidUuid(item.productId)) {
       return c.json(
@@ -180,8 +213,11 @@ salesApi.post('/', async (c) => {
         400,
       )
     }
-    const prevQty = quantityByProductId.get(item.productId) ?? 0
-    quantityByProductId.set(item.productId, prevQty + item.quantity)
+    const prevTenths = quantityTenthsByProductId.get(item.productId) ?? 0
+    quantityTenthsByProductId.set(
+      item.productId,
+      prevTenths + toTenths(item.quantity),
+    )
   }
 
   if (paymentStatus === 'utang' && !isValidUuid(customerId)) {
@@ -196,7 +232,7 @@ salesApi.post('/', async (c) => {
     )
   }
 
-  const sortedProductIds = Array.from(quantityByProductId.keys()).sort()
+  const sortedProductIds = Array.from(quantityTenthsByProductId.keys()).sort()
   const session = getAuthSession(c)
   const db = getDb()
 
@@ -217,7 +253,8 @@ salesApi.post('/', async (c) => {
           ok: false as const,
           status: 404 as const,
           code: 'CUSTOMER_NOT_FOUND',
-          message: 'Pembeli tidak ditemukan. Pilih atau tambahkan pembeli terlebih dahulu.',
+          message:
+            'Pembeli tidak ditemukan. Pilih atau tambahkan pembeli terlebih dahulu.',
           fieldErrors: {
             customerId: 'Pembeli tidak ditemukan.',
           },
@@ -226,24 +263,24 @@ salesApi.post('/', async (c) => {
       customerName = customerRow.name
     }
 
-    // Kunci baris produk secara berurutan (anti deadlock & anti race condition)
+    // Ambil seluruh barang yang dibeli
     const productRows = await tx
       .select({
         id: schema.products.id,
-        name: schema.products.name,
-        unit: schema.products.unit,
+        productNameId: schema.products.productNameId,
+        type: schema.products.type,
+        contentSize: schema.products.contentSize,
         sellPrice: schema.products.sellPrice,
-        stock: schema.products.stock,
+        isActive: schema.products.isActive,
       })
       .from(schema.products)
       .where(inArray(schema.products.id, sortedProductIds))
-      .orderBy(asc(schema.products.id))
-      .for('update')
 
     const productMap = new Map(productRows.map((p) => [p.id, p]))
 
     for (const productId of sortedProductIds) {
-      if (!productMap.has(productId)) {
+      const product = productMap.get(productId)
+      if (!product) {
         return {
           ok: false as const,
           status: 404 as const,
@@ -252,20 +289,87 @@ salesApi.post('/', async (c) => {
             'Salah satu barang di keranjang tidak ditemukan. Muat ulang halaman lalu coba lagi.',
         }
       }
+      if (!product.isActive) {
+        return {
+          ok: false as const,
+          status: 409 as const,
+          code: 'PRODUCT_INACTIVE',
+          message:
+            'Salah satu barang di keranjang sedang nonaktif dan tidak dapat dijual.',
+        }
+      }
+
+      const qty = fromTenths(quantityTenthsByProductId.get(productId)!)
+      if (!isValidQuantityForType(product.type, qty)) {
+        return {
+          ok: false as const,
+          status: 400 as const,
+          code: 'INVALID_QUANTITY',
+          message:
+            product.type === 'kg'
+              ? 'Jumlah barang jenis kg maksimal 1 angka di belakang koma (mis. 0,5).'
+              : `Jumlah untuk jenis ${product.type} harus berupa bilangan bulat lebih dari 0.`,
+        }
+      }
     }
 
-    // Periksa kecukupan stok SEMUA barang sebelum menyimpan apa pun
-    const insufficientItems: Array<InsufficientStockItem> = []
+    // Kunci baris NAMA BARANG secara berurutan (anti deadlock & anti race condition)
+    const sortedProductNameIds = Array.from(
+      new Set(productRows.map((p) => p.productNameId)),
+    ).sort()
+
+    const productNameRows = await tx
+      .select({
+        id: schema.productNames.id,
+        name: schema.productNames.name,
+        baseUnit: schema.productNames.baseUnit,
+        stock: schema.productNames.stock,
+      })
+      .from(schema.productNames)
+      .where(inArray(schema.productNames.id, sortedProductNameIds))
+      .orderBy(asc(schema.productNames.id))
+      .for('update')
+
+    const productNameMap = new Map(productNameRows.map((pn) => [pn.id, pn]))
+
+    // Jumlahkan kebutuhan satuan dasar per NAMA BARANG sebelum dicek terhadap stok
+    const neededTenthsByNameId = new Map<string, number>()
+    const labelsByNameId = new Map<string, Array<string>>()
+
     for (const productId of sortedProductIds) {
       const product = productMap.get(productId)!
-      const requestedQuantity = quantityByProductId.get(productId)!
-      if (product.stock < requestedQuantity) {
+      const pn = productNameMap.get(product.productNameId)!
+      const qty = fromTenths(quantityTenthsByProductId.get(productId)!)
+      const baseQty = calculateBaseQuantity(qty, product.contentSize)
+      const prevTenths = neededTenthsByNameId.get(pn.id) ?? 0
+      neededTenthsByNameId.set(pn.id, prevTenths + toTenths(baseQty))
+
+      const labels = labelsByNameId.get(pn.id) ?? []
+      labels.push(
+        formatProductLabel({
+          productName: pn.name,
+          type: product.type,
+          contentSize: product.contentSize,
+        }),
+      )
+      labelsByNameId.set(pn.id, labels)
+    }
+
+    const insufficientItems: Array<InsufficientStockItem> = []
+    for (const productNameId of sortedProductNameIds) {
+      const pn = productNameMap.get(productNameId)!
+      const availableStock = Number(pn.stock)
+      const availableTenths = toTenths(availableStock)
+      const neededTenths = neededTenthsByNameId.get(productNameId) ?? 0
+
+      if (availableTenths < neededTenths) {
         insufficientItems.push({
-          productId: product.id,
-          productName: product.name,
-          unit: product.unit,
-          requestedQuantity,
-          availableStock: product.stock,
+          productNameId: pn.id,
+          productName: pn.name,
+          baseUnit: pn.baseUnit,
+          requestedBaseQuantity: fromTenths(neededTenths),
+          availableStock,
+          involvedLabels: labelsByNameId.get(pn.id) ?? [pn.name],
         })
       }
     }
@@ -274,8 +378,8 @@ salesApi.post('/', async (c) => {
       const first = insufficientItems[0]
       const message =
         insufficientItems.length === 1
-          ? `Stok ${first.productName} tidak mencukupi. Stok tersedia: ${first.availableStock} ${first.unit}.`
-          : `Stok ${insufficientItems.length} barang tidak mencukupi (termasuk ${first.productName}: tersedia ${first.availableStock} ${first.unit}).`
+          ? `Stok ${first.productName} tidak mencukupi. Stok tersedia: ${formatQuantity(first.availableStock)} ${first.baseUnit}, dibutuhkan: ${formatQuantity(first.requestedBaseQuantity)} ${first.baseUnit}.`
+          : `Stok ${insufficientItems.length} nama barang tidak mencukupi (termasuk ${first.productName}: tersedia ${formatQuantity(first.availableStock)} ${first.baseUnit}).`
 
       return {
         ok: false as const,
@@ -292,12 +396,16 @@ salesApi.post('/', async (c) => {
     let total = 0
     const preparedItems = sortedProductIds.map((productId) => {
       const product = productMap.get(productId)!
-      const quantity = quantityByProductId.get(productId)!
+      const quantity = fromTenths(quantityTenthsByProductId.get(productId)!)
+      const baseQuantity = calculateBaseQuantity(quantity, product.contentSize)
       const unitPrice = product.sellPrice
-      total += unitPrice * quantity
+      total += calculateLineSubtotal(quantity, unitPrice)
+
       return {
         productId,
-        quantity,
+        quantityStr: toNumericString(quantity),
+        contentSize: product.contentSize,
+        baseQuantityStr: toNumericString(baseQuantity),
         unitPrice,
       }
     })
@@ -321,30 +429,37 @@ salesApi.post('/', async (c) => {
       preparedItems.map((item) => ({
         saleId: createdSale.id,
         productId: item.productId,
-        quantity: item.quantity,
+        quantity: item.quantityStr,
+        contentSize: item.contentSize,
+        baseQuantity: item.baseQuantityStr,
         unitPrice: item.unitPrice,
       })),
     )
 
-    // Kurangi stok tiap barang dengan pengaman stock >= quantity
+    // Kurangi stok tiap NAMA BARANG dengan pengaman stock >= totalNeeded
     const now = new Date()
-    for (const item of preparedItems) {
+    for (const productNameId of sortedProductNameIds) {
+      const neededTenths = neededTenthsByNameId.get(productNameId) ?? 0
+      const neededStr = toNumericString(fromTenths(neededTenths))
+
       const updated = await tx
-        .update(schema.products)
+        .update(schema.productNames)
         .set({
-          stock: sql`${schema.products.stock} - ${item.quantity}`,
+          stock: sql`${schema.productNames.stock} - ${neededStr}::numeric`,
           updatedAt: now,
         })
         .where(
           and(
-            eq(schema.products.id, item.productId),
-            gte(schema.products.stock, item.quantity),
+            eq(schema.productNames.id, productNameId),
+            sql`${schema.productNames.stock} >= ${neededStr}::numeric`,
           ),
         )
-        .returning({ id: schema.products.id })
+        .returning({ id: schema.productNames.id })
 
       if (updated.length === 0) {
-        throw new Error('Gagal mengurangi stok karena perubahan stok bersamaan.')
+        throw new Error(
+          'Gagal mengurangi stok karena perubahan stok bersamaan.',
+        )
       }
     }
 

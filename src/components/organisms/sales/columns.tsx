@@ -5,7 +5,7 @@ import {
   createDataTableColumnHelper,
 } from '@/components/organisms/data-table'
 import type { DataTableColumnDef } from '@/components/organisms/data-table'
-import { formatNumber } from '@/lib/format'
+import { formatQuantity } from '@/lib/products'
 import type { SaleHistoryItem } from '@/queries/sales'
 
 const columnHelper = createDataTableColumnHelper<SaleHistoryItem>()
@@ -46,12 +46,15 @@ export function createSaleHistoryColumns(): Array<
         return (
           <div className="space-y-0.5 text-xs sm:text-sm text-base-content/85">
             {preview.map((item, idx) => (
-              <p key={`${item.productName}-${idx}`} className="leading-snug">
+              <p key={`${item.productLabel}-${idx}`} className="leading-snug">
                 <span className="font-medium text-base-content">
-                  {item.productName}
+                  {item.productLabel}
                 </span>{' '}
                 <span className="tabular-nums text-base-content/70">
-                  × {formatNumber(item.quantity)} {item.unit}
+                  × {formatQuantity(item.quantity)} {item.productType}
+                  {item.contentSize > 1
+                    ? ` (= ${formatQuantity(item.baseQuantity)} ${item.baseUnit})`
+                    : ''}
                 </span>
               </p>
             ))}
