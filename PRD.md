@@ -25,17 +25,17 @@ Aplikasi web sederhana untuk toko sembako yang membantu mencatat **barang masuk*
 ### 3.1 Masuk ke Aplikasi
 1. Kasir membuka aplikasi lewat browser.
 2. Pengguna masuk (login) dengan **username dan password** akun masing-masing. Akun tidak bisa didaftarkan sendiri, hanya dibuat oleh admin.
-3. Kasir diarahkan ke halaman utama berisi menu: **Kasir**, **Barang Masuk**, **Data Barang**, dan **Utang**. Admin melihat menu tambahan: **Laporan**, **Akun Kasir**, dan **Pengaturan**.
+3. Kasir diarahkan ke halaman utama berisi tiga menu: **Barang Masuk**, **Kasir**, **Utang**. Admin melihat dua menu tambahan: **Akun Kasir** dan **Pengaturan**.
 
 ### 3.2 Mencatat Barang Masuk
 1. Kasir memilih menu **Barang Masuk**.
-2. Kasir memilih barang dari daftar, atau menambah barang baru jika belum ada.
-3. Kasir mengisi jumlah barang yang masuk dan tanggal masuk.
-4. Kasir menekan **Simpan**. Stok barang bertambah otomatis.
+2. Kasir memilih barang (nama dan jenisnya, misalnya Mie Instan dus) dari daftar, atau menambah barang baru jika belum ada.
+3. Kasir mengisi jumlah (dalam jenis barang itu, misalnya 3 dus) dan tanggal masuk. Untuk karung, jumlah diisi per ukuran (misalnya 3 karung 50 kg dan 2 karung 25 kg).
+4. Kasir menekan **Simpan**. Stok bertambah otomatis dalam satuan dasar sesuai konversi (misalnya 3 dus × isi 12 = +36 pcs).
 
 ### 3.3 Melayani Penjualan (Kasir Sederhana)
 1. Kasir memilih menu **Kasir**.
-2. Kasir menambahkan barang yang dibeli beserta jumlahnya. Jika jumlah melebihi stok (termasuk saat stok nol), aplikasi menampilkan **peringatan** dalam bentuk modal konfirmasi (modal di tengah layar). Penjualan barang tersebut **tidak boleh dilanjutkan** (diblokir) sampai jumlahnya disesuaikan dengan stok.
+2. Kasir menambahkan barang yang dibeli beserta jumlahnya. Barang dipilih sesuai jenisnya, bisa satuan dasar atau satuan besar (misalnya Beras kg atau Beras karung 25 kg). Jika jumlah, setelah dikonversi ke satuan dasar, melebihi stok (termasuk saat stok nol), aplikasi menampilkan **peringatan** dalam bentuk modal konfirmasi (modal di tengah layar). Penjualan barang tersebut **tidak boleh dilanjutkan** (diblokir) sampai jumlahnya disesuaikan dengan stok.
 3. Aplikasi menghitung total harga secara otomatis.
 4. Kasir memilih cara bayar: **Lunas** atau **Utang**.
 5. Jika **Lunas**, transaksi disimpan dan stok berkurang otomatis.
@@ -64,13 +64,6 @@ Akun admin pertama dibuat lewat *seed*. Kasir **tidak bisa** mengganti password 
 3. Admin mengubah **batas jumlah akun kasir** (nilai awal: 1).
 4. Admin menekan **Simpan**. Perubahan langsung berlaku.
 
-### 3.7 Admin Melihat Laporan Harian dan Bulanan
-1. Admin memilih menu **Laporan**.
-2. Admin memilih jenis periode: **Harian** (pilih tanggal, bawaan hari ini menurut waktu **WITA**) atau **Bulanan** (pilih bulan, bawaan bulan ini menurut waktu **WITA**).
-3. Aplikasi menampilkan kartu ringkasan penjualan dan utang. Khusus pada **Laporan Bulanan**, tampil juga **grafik penjualan per hari** dalam bulan tersebut.
-4. Di bagian bawah, admin dapat memilih tab rincian: **Barang Terlaris**, **Barang Masuk**, atau **Stok Saat Ini** (dengan pencarian nama barang dan pembagian halaman).
-5. Halaman laporan bersifat **hanya-baca** (tidak mengubah data transaksi, barang, maupun utang).
-
 ## 4. Fitur
 
 ### 4.1 Fitur MVP (Wajib Ada di Rilis Pertama)
@@ -82,25 +75,40 @@ AI Builder diminta mengerjakan **hanya** fitur di bagian ini terlebih dahulu.
 
 **B. Data Barang**
 - Tambah, lihat, ubah, dan hapus barang (istilah teknisnya CRUD, yaitu empat operasi dasar pada data).
-- Data per barang: nama barang, satuan, harga jual, dan stok saat ini. Harga beli **tidak dicatat dan tidak ditampilkan** di versi pertama.
-- Satuan yang tersedia:
-  - **kg**: untuk barang yang dibeli eceran.
-  - **butir**: untuk telur eceran.
-  - **rak**: untuk telur.
-  - **pcs**.
-  - **karung**: untuk beras, dengan ukuran 50 kg, 25 kg, 10 kg, dan 5 kg per karung.
-- Setiap ukuran karung dicatat sebagai **barang terpisah** (misalnya satu barang untuk karung 50 kg, satu untuk 25 kg, dan seterusnya), masing-masing dengan stok sendiri.
-- **Rak** dan **butir** adalah barang yang berbeda dengan stok sendiri. Tidak ada konversi stok otomatis antar barang, termasuk rak ke butir dan karung ke kg.
+- Barang terdiri dari dua tingkat:
+  - **Nama barang**: daftar nama (misalnya Beras, Telur, Mie Instan). Nama dipilih lewat kolom pilihan (select), dan nama baru bisa ditambahkan langsung dari kolom itu.
+  - **Barang**: kombinasi nama barang, jenis, dan isi, lengkap dengan harga jual. Satu nama boleh punya beberapa barang dengan jenis berbeda (misalnya Telur: butir dan rak).
+- Data per barang: nama barang, jenis (beserta isi atau ukuran), dan harga jual (harga untuk satu satuan jenis itu, misalnya harga per dus). Harga beli **tidak dicatat dan tidak ditampilkan** di versi pertama.
+- **Jenis barang** dan satuan dasarnya:
+  - **pcs**: satuan dasar pcs.
+  - **butir**: satuan dasar butir (telur eceran).
+  - **kg**: satuan dasar kg (barang eceran).
+  - **dus**: satuan dasar pcs. Perlu diisi **isi per dus** (jumlah pcs dalam satu dus).
+  - **rak**: satuan dasar butir. Perlu diisi **isi per rak** (jumlah butir dalam satu rak).
+  - **karung**: satuan dasar kg. Ukuran dipilih dari 50 kg, 25 kg, 10 kg, atau 5 kg.
+- **Konversi:** jumlah dikalikan isi menghasilkan jumlah dalam satuan dasar. Contoh: 3 dus berisi 12 pcs = 36 pcs. 3 karung 50 kg = 150 kg.
+- **Stok digabung per nama barang dalam satuan dasar.** Contoh: Telur butir dan Telur rak berbagi satu stok dalam butir. Beras kg dan Beras karung berbagi satu stok dalam kg.
+- Semua jenis dalam satu nama barang harus punya satuan dasar yang sama (Telur boleh butir dan rak, tetapi tidak boleh pcs). Kombinasi nama, jenis, dan isi tidak boleh kembar.
+- **Form tambah barang:**
+  - **Nama barang**: kolom pilihan (select) dengan fungsi tambah nama baru.
+  - **Jenis barang**: kolom pilihan (pcs, butir, kg, dus, rak, karung).
+  - Jika jenis **dus** atau **rak** dipilih, muncul dua kolom isian: **isi per dus** atau **isi per rak** (jumlah pcs atau butir dalam satu dus atau rak), dan **jumlah dus** atau **jumlah rak** sebagai stok awal. Hasil konversi langsung ditampilkan di bawah isian (misalnya 3 dus × 12 = 36 pcs).
+  - Jika jenis **karung** dipilih, muncul **multi input** (beberapa baris isian): satu baris untuk tiap ukuran (50 kg, 25 kg, 10 kg, 5 kg), masing-masing berisi **harga jual** per karung dan **jumlah karung** sebagai stok awal. Baris yang tidak dipakai dikosongkan. Satu kali simpan membuat satu barang untuk tiap baris yang diisi.
+  - **Harga jual** untuk satu satuan jenis itu (untuk karung, harga jual diisi di tiap baris ukuran).
+- **Stok awal** untuk jenis **karung** diisi lewat kolom jumlah di tiap baris ukuran, dan untuk jenis **dus** dan **rak** lewat kolom jumlah dus atau jumlah rak. Stok awal dikonversi ke satuan dasar dan dicatat sebagai catatan barang masuk bertanggal hari ini.
+- **Mode ubah:** satu form hanya mengubah satu barang (satu ukuran karung), jadi multi input dan kolom jumlah stok awal hanya muncul saat tambah.
+- [Belum ditentukan: cara mengisi stok awal barang baru untuk jenis pcs, butir, dan kg, apa yang terjadi jika barang yang sudah punya riwayat dihapus, apakah jenis dan isi boleh diubah setelah barang punya riwayat, apakah nama barang boleh diubah atau dihapus dari daftar nama, dan apakah jumlah boleh desimal (misalnya kg eceran). AI Builder wajib bertanya kepada Project Owner sebelum mengerjakan bagian ini]
 
 **C. Catat Barang Masuk**
-- Form untuk mencatat barang masuk: barang, jumlah, tanggal.
+- Form untuk mencatat barang masuk: barang (nama dan jenis), jumlah dalam jenis itu, tanggal.
+- Jika jenis **karung** dipilih, muncul **multi input**: satu baris untuk tiap ukuran karung yang sudah terdaftar pada nama itu, masing-masing berisi jumlah karung yang masuk. Baris yang jumlahnya kosong diabaikan. Satu kali simpan mencatat semua baris yang diisi dengan tanggal yang sama.
 - Riwayat barang masuk bisa dilihat dalam bentuk daftar.
-- Stok bertambah otomatis setelah disimpan.
+- Stok bertambah otomatis setelah disimpan, sebesar jumlah × isi dalam satuan dasar (misalnya 3 dus × 12 = 36 pcs).
 
 **D. Kasir Sederhana**
-- Pilih barang dan jumlah, total dihitung otomatis.
+- Pilih barang (nama dan jenis, satuan dasar atau satuan besar) dan jumlah, total dihitung otomatis.
 - Pilihan pembayaran: Lunas atau Utang.
-- Stok berkurang otomatis setelah transaksi disimpan.
+- Stok berkurang otomatis setelah transaksi disimpan, sebesar jumlah × isi dalam satuan dasar.
 - Riwayat transaksi bisa dilihat dalam bentuk daftar.
 
 **E. Catat Utang**
@@ -121,21 +129,12 @@ AI Builder diminta mengerjakan **hanya** fitur di bagian ini terlebih dahulu.
 - Mengubah batas jumlah akun kasir (nilai awal: 1).
 - Kasir tidak memiliki menu ini.
 
-**H. Laporan Harian dan Bulanan (khusus admin)**
-- Tersedia dua jenis periode menurut zona waktu toko **WITA (UTC+8)**: **Harian** (pilih tanggal, bawaan hari ini) dan **Bulanan** (pilih bulan, bawaan bulan ini).
-- **Ringkasan Penjualan:** total penjualan, jumlah transaksi, serta rincian penjualan **Lunas** dan **Utang**. Tanpa perhitungan laba karena harga beli tidak dicatat.
-- **Ringkasan Utang:** total pembayaran utang yang diterima pada periode terpilih, dan total sisa utang saat ini (kondisi terkini).
-- **Grafik (khusus Laporan Bulanan):** grafik batang penjualan per hari dalam bulan terpilih memakai *TanStack Charts* dengan warna mengikuti tema terang/gelap. Laporan harian tidak menampilkan grafik.
-- **Tabel Rincian:** barang terlaris pada periode terpilih, barang masuk pada periode terpilih (jumlah tanpa nilai rupiah), dan stok saat ini per barang.
-- Bersifat **hanya-baca** dan **tanpa ekspor/cetak** (PDF/Excel) di versi ini. Kasir tidak memiliki menu maupun akses ke halaman dan data laporan.
-
 ### 4.2 Fitur Masa Depan (JANGAN Dikerjakan Sekarang)
 
 - Cetak atau kirim struk penjualan.
 - Pengingat penagihan utang lewat WhatsApp.
 - Peringatan otomatis saat stok hampir habis.
-- Pencatatan harga beli dan perhitungan laba/keuntungan.
-- Ekspor atau cetak laporan (PDF / Excel).
+- Laporan harian atau bulanan (penjualan, laba, stok), termasuk grafik.
 - Pengaturan hak akses yang lebih rinci selain pembagian admin dan kasir.
 - Pindai barcode.
 - Pencatatan data pemasok (supplier).
@@ -146,37 +145,30 @@ AI Builder diminta mengerjakan **hanya** fitur di bagian ini terlebih dahulu.
 **Penyimpanan data (database)**
 
 Aplikasi menyimpan data dalam beberapa tabel (tabel adalah lembar data seperti Excel):
-- **Barang**: nama, satuan, harga jual, stok saat ini.
-- **Barang Masuk**: barang yang masuk, jumlah, tanggal, dicatat oleh siapa.
+- **Nama Barang**: nama (tidak boleh kembar), satuan dasar (pcs, butir, atau kg), dan stok saat ini dalam satuan dasar.
+- **Barang**: nama barang, jenis, isi (konversi ke satuan dasar), dan harga jual.
+- **Barang Masuk**: barang yang masuk, jumlah (dalam jenis barang), isi saat itu, jumlah dalam satuan dasar, tanggal, dicatat oleh siapa.
 - **Transaksi**: tanggal, total harga, status bayar (Lunas atau Utang), pembeli (jika utang), dicatat oleh siapa.
-- **Isi Transaksi**: barang, jumlah, dan harga per barang pada transaksi tertentu.
+- **Isi Transaksi**: barang, jumlah (dalam jenis barang), isi saat itu, jumlah dalam satuan dasar, dan harga per barang pada transaksi tertentu.
 - **Pembeli**: nama dan nomor telepon (opsional).
 - **Pembayaran Utang**: pembeli, jumlah dibayar, tanggal.
 - **Pengguna**: username, password (disimpan secara aman, tidak dalam bentuk teks biasa), peran (admin atau kasir), dan status (aktif atau nonaktif).
 - **Pengaturan**: nama aplikasi dan batas jumlah akun kasir. Nilai awal (Kasiar dan 1) diisi saat *seed*.
 
 **Aturan perhitungan**
-- Saat **Barang Masuk** disimpan: stok barang yang dipilih **bertambah** sejumlah barang yang masuk.
-- Saat **Transaksi** disimpan: stok setiap barang **berkurang** sejumlah barang yang dibeli.
+- Saat **Barang Masuk** disimpan: stok nama barang yang dipilih **bertambah** sebesar jumlah × isi (dalam satuan dasar).
+- Saat **Transaksi** disimpan: stok nama barang **berkurang** sebesar jumlah × isi (dalam satuan dasar) untuk setiap barang yang dibeli. Jika beberapa barang di transaksi memakai nama yang sama, jumlah dasarnya dijumlahkan dulu sebelum dicek terhadap stok.
 - Total transaksi = jumlah dari (harga barang × jumlah) untuk semua barang di transaksi.
 - Sisa utang pembeli = total transaksi berstatus Utang dikurangi total pembayaran utang pembeli tersebut.
 - Jika sisa utang mencapai nol, tampilkan status **Lunas**.
-- **Aturan perhitungan laporan (zona waktu toko: WITA / UTC+8):**
-  - Batas hari dimulai pukul `00:00:00 WITA` sampai sebelum `00:00:00 WITA` hari berikutnya. Batas bulan dimulai tanggal 1 pukul `00:00:00 WITA` sampai sebelum tanggal 1 bulan berikutnya pukul `00:00:00 WITA`.
-  - **Total Penjualan** = jumlah total semua transaksi (`sales`) pada periode terpilih, baik Lunas maupun Utang.
-  - **Jumlah Transaksi** = banyaknya transaksi (`sales`) pada periode terpilih.
-  - **Penjualan Lunas / Utang** = jumlah total (dan jumlah transaksi) masing-masing untuk status `lunas` dan `utang` pada periode terpilih.
-  - **Pembayaran Utang Diterima** = jumlah nominal (`amount`) semua catatan pembayaran utang (`debt_payments`) pada periode terpilih.
-  - **Total Sisa Utang Saat Ini** = jumlah seluruh transaksi berstatus Utang sepanjang waktu dikurangi jumlah seluruh pembayaran utang sepanjang waktu (kondisi terkini saat laporan dibuka).
-  - **Barang Terlaris** = jumlah kuantitas (`quantity`) dan nilai penjualan (`quantity × harga saat transaksi`) per barang dari `sale_items` pada periode terpilih, diurutkan dari jumlah terjual terbanyak.
-  - **Barang Masuk** = jumlah kuantitas (`quantity`) per barang dari `stock_entries` pada periode terpilih (tanpa nilai rupiah).
-  - **Stok Saat Ini** = jumlah stok terkini (`products.stock`) per barang.
-  - **Grafik Bulanan** = total penjualan per hari (tanggal 1 s.d. akhir bulan menurut WITA); hari tanpa transaksi bernilai Rp0.
 
 **Aturan validasi (pengecekan input)**
 - Jumlah barang tidak boleh nol atau negatif.
-- Jika jumlah yang dijual melebihi stok yang tersedia (termasuk saat stok nol), tampilkan **peringatan** dalam bentuk modal konfirmasi kepada kasir (berisi nama barang dan stok yang tersedia), dan **blokir** penjualannya (tidak boleh dilanjutkan).
-- Hanya admin yang boleh membuat, mengubah, dan menonaktifkan akun kasir, mengubah pengaturan, serta mengakses laporan.
+- Isi per dus dan isi per rak harus bilangan bulat lebih dari nol. Jumlah dus atau rak sebagai stok awal berupa bilangan bulat nol atau lebih. Ukuran karung hanya 50, 25, 10, atau 5 kg.
+- Jenis barang baru harus punya satuan dasar yang sama dengan barang lain di nama yang sama. Kombinasi nama, jenis, dan isi tidak boleh kembar.
+- Pada multi input karung, minimal satu baris harus diisi, jumlah karung berupa bilangan bulat nol atau lebih, dan baris yang diisi pada form tambah barang wajib punya harga jual.
+- Jika jumlah yang dijual melebihi stok yang tersedia (termasuk saat stok nol), tampilkan **peringatan** dalam bentuk modal konfirmasi kepada kasir (berisi nama barang dan stok yang tersedia dalam satuan dasar), dan **blokir** penjualannya (tidak boleh dilanjutkan).
+- Hanya admin yang boleh membuat, mengubah, dan menonaktifkan akun kasir.
 - Akun yang nonaktif tidak bisa login.
 - Akun kasir baru tidak bisa dibuat, dan akun nonaktif tidak bisa diaktifkan kembali, jika jumlah kasir aktif sudah mencapai batas.
 - Username tidak boleh kembar.
@@ -213,7 +205,7 @@ Tech-stack ini ditetapkan oleh Project Owner dan **menggantikan** rekomendasi aw
 | Formulir | TanStack React Form + Valibot | Mengelola isian form. Valibot memeriksa apakah isian valid (misalnya jumlah tidak boleh negatif). |
 | Tabel | TanStack React Table | Menampilkan data dalam tabel (daftar barang, riwayat, utang). |
 | Pengambilan data | TanStack React Query | Mengambil dan menyimpan data ke server, serta menyimpan hasilnya sementara (cache) agar tampilan cepat. |
-| Grafik | [TanStack Charts](https://tanstack.com/charts/latest/docs/overview) | Pembuat grafik. Dipakai untuk menampilkan grafik penjualan per hari pada laporan bulanan. |
+| Grafik | [TanStack Charts](https://tanstack.com/charts/latest/docs/overview) | Pembuat grafik. Tidak dipakai di MVP, disiapkan untuk laporan di masa depan. |
 | Tampilan | Tailwind CSS + daisyUI | Pengatur gaya tampilan dan kumpulan komponen siap pakai (tombol, modal, dll). |
 | Ikon | lucide-react | Kumpulan ikon untuk tombol dan menu. |
 | Login | Better Auth | Mengurus akun dan proses masuk dengan username dan password (autentikasi), serta peran admin dan kasir. |
@@ -225,7 +217,7 @@ Tech-stack ini ditetapkan oleh Project Owner dan **menggantikan** rekomendasi aw
 **Hal yang perlu diperhatikan:**
 
 - **Redact**: sesuai situs resminya, Redact mendukung TanStack Start. Redact masih versi 0 dan bekerja tanpa pembagian waktu render (time slicing) seperti React biasa. AI Builder diminta mengikuti panduan setup Redact untuk TanStack Start dan memberi tahu Project Owner jika ada pustaka yang tidak cocok.
-- **Charts**: TanStack Charts sudah memiliki API stabil sejak versi 1.0. Dipakai pada halaman Laporan Bulanan untuk grafik penjualan per hari.
+- **Charts**: TanStack Charts sudah memiliki API stabil sejak versi 1.0. Dipakai hanya jika fitur laporan dikerjakan.
 - **Supabase** dipakai hanya sebagai tempat database PostgreSQL. Login tetap memakai Better Auth, bukan fitur login bawaan Supabase. Batasan paket gratisnya (misalnya kuota dan kebijakan proyek yang lama tidak aktif) perlu dicek di situs resmi Supabase.
 - **Vercel**: ketentuan paket gratis Vercel, termasuk apakah boleh dipakai untuk usaha (komersial), perlu dicek di situs resmi Vercel sebelum aplikasi dipakai di toko.
 
@@ -241,7 +233,7 @@ Tech-stack ini ditetapkan oleh Project Owner dan **menggantikan** rekomendasi aw
 
 - **Modal reusable**: satu komponen modal. Di HP muncul dari bawah layar (bottom), di desktop muncul di tengah (middle).
 - **Konfirmasi** (misalnya hapus data dan peringatan stok): memakai modal yang sama, selalu di tengah layar, baik di HP maupun desktop. Setiap konfirmasi menampilkan **ikon sesuai kondisinya** (peringatan, bahaya, informasi, atau konfirmasi biasa), dengan warna yang mengikuti tema.
-- **Form fields reusable**: satu set kolom isian yang dipakai ulang di semua form (teks, password, angka, rupiah, nomor telepon, pilihan, dan tanggal). Kolom password memiliki indikator kekuatan dan popover syarat (lihat Aturan password di bagian 5).
+- **Form fields reusable**: satu set kolom isian yang dipakai ulang di semua form (teks, password, angka, rupiah, nomor telepon, pilihan, pilihan dengan fungsi tambah, multi input ukuran karung, dan tanggal). Kolom password memiliki indikator kekuatan dan popover syarat (lihat Aturan password di bagian 5).
 - **Satu form untuk Tambah dan Edit**: form yang sama dipakai untuk keduanya. Kosong saat tambah, terisi data lama saat edit.
 - **page-header dan header-button**: komponen judul halaman yang seragam. Setiap halaman memiliki header-button untuk aksi utama halaman itu (misalnya Tambah Barang, Catat Barang Masuk, Tambah Kasir, atau Simpan di Pengaturan).
 - **Dark mode**: aplikasi mendukung tampilan gelap dengan tombol pengalih (toggle) yang ringkas (compact), diletakkan di navbar dan di sidebar.
@@ -257,6 +249,10 @@ Tech-stack ini ditetapkan oleh Project Owner dan **menggantikan** rekomendasi aw
 ## 7. Hal yang Masih Perlu Dilengkapi
 
 - [ ] Apa yang terjadi jika batas jumlah kasir diturunkan di bawah jumlah akun aktif yang ada
+- [ ] Cara mengisi stok awal barang baru untuk jenis pcs, butir, dan kg
+- [ ] Apa yang terjadi jika barang yang sudah punya riwayat dihapus
+- [ ] Apakah nama, jenis, dan isi boleh diubah setelah barang punya riwayat, dan apakah nama barang boleh diubah atau dihapus dari daftar nama
+- [ ] Apakah jumlah boleh desimal (misalnya kg eceran)
 
 ## 8. Catatan untuk AI Coding Builder
 
