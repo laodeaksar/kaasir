@@ -1,6 +1,7 @@
 import * as v from 'valibot'
 import { hasAtMostOneDecimal } from '@/lib/products'
 import {
+  aksiSearchSchema,
   baseListSearchSchema,
   createListSearchSchema,
   kembaliSearchSchema,
@@ -12,6 +13,7 @@ export type StockEntriesListSearch = v.InferOutput<
 >
 
 export const stockEntriesRouteSearchSchema = createListSearchSchema({
+  aksi: aksiSearchSchema,
   kembali: kembaliSearchSchema,
 })
 export type StockEntriesRouteSearch = v.InferOutput<
