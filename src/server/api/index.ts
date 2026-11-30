@@ -170,11 +170,26 @@ apiApp.post('/login', async (c) => {
       copySetCookies(result.headers, outHeaders)
     }
 
+    const setCookieValues = result.headers
+      ? typeof (
+          result.headers as Headers & { getSetCookie?: () => Array<string> }
+        ).getSetCookie === 'function'
+        ? (
+            result.headers as Headers & { getSetCookie: () => Array<string> }
+          ).getSetCookie()
+        : result.headers.get('set-cookie')
+          ? [result.headers.get('set-cookie') as string]
+          : []
+      : []
+
+    const cookieHeader = setCookieValues
+      .map((entry) => entry.split(';', 1)[0]?.trim())
+      .filter((pair): pair is string => Boolean(pair))
+      .join('; ')
+
     const activeSession = await getActiveSessionFromHeaders(
-      result.headers?.get('set-cookie')
-        ? new Headers({
-            cookie: result.headers.get('set-cookie') ?? '',
-          })
+      cookieHeader
+        ? new Headers({ cookie: cookieHeader })
         : c.req.raw.headers,
     )
 

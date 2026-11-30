@@ -47,7 +47,9 @@ function LoginPage() {
           password: value.password,
         })
         await router.invalidate()
-        await navigate({ to: '/' })
+        if (router.state.location.pathname === '/login') {
+          await navigate({ to: '/', replace: true })
+        }
       } catch (error) {
         if (isApiError(error) && Object.keys(error.fieldErrors).length > 0) {
           setServerFieldErrors(error.fieldErrors)

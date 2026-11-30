@@ -13,10 +13,24 @@ export interface RootContextData {
 export const getRootContextDataFn = createServerFn({ method: 'GET' }).handler(
   async (): Promise<RootContextData> => {
     const rawHeaders = getRequestHeaders()
-    const headers = new Headers()
-    for (const [key, value] of Object.entries(rawHeaders)) {
-      if (typeof value === 'string') {
-        headers.set(key, value)
+    const headers =
+      rawHeaders instanceof Headers ? new Headers(rawHeaders) : new Headers()
+
+    if (
+      !(rawHeaders instanceof Headers) &&
+      rawHeaders &&
+      typeof rawHeaders === 'object'
+    ) {
+      for (const [key, value] of Object.entries(rawHeaders)) {
+        if (typeof value === 'string') {
+          headers.set(key, value)
+        } else if (Array.isArray(value)) {
+          for (const item of value) {
+            if (typeof item === 'string') {
+              headers.append(key, item)
+            }
+          }
+        }
       }
     }
 

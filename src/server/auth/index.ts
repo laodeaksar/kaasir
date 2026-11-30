@@ -33,23 +33,42 @@ function resolveAuthSecret(): string {
   return fallbackEphemeralSecret
 }
 
+function normalizeOriginUrl(raw?: string | null): string | null {
+  const trimmed = raw?.trim()
+  if (!trimmed) {
+    return null
+  }
+  const withProtocol = /^https?:\/\//i.test(trimmed)
+    ? trimmed
+    : `https://${trimmed}`
+  try {
+    return new URL(withProtocol).origin
+  } catch {
+    return null
+  }
+}
+
 function resolveBaseUrl(): string {
   return (
-    process.env.BETTER_AUTH_URL?.trim() ||
-    process.env.APP_URL?.trim() ||
+    normalizeOriginUrl(process.env.BETTER_AUTH_URL) ||
+    normalizeOriginUrl(process.env.APP_URL) ||
+    normalizeOriginUrl(process.env.VERCEL_PROJECT_PRODUCTION_URL) ||
+    normalizeOriginUrl(process.env.VERCEL_URL) ||
     'http://localhost:3000'
   )
 }
 
 function resolveTrustedOrigins(): Array<string> {
   const origins = new Set<string>(['http://localhost:3000'])
-  for (const candidate of [process.env.BETTER_AUTH_URL, process.env.APP_URL]) {
-    if (candidate?.trim()) {
-      try {
-        origins.add(new URL(candidate.trim()).origin)
-      } catch {
-        // Abaikan URL tidak valid
-      }
+  for (const candidate of [
+    process.env.BETTER_AUTH_URL,
+    process.env.APP_URL,
+    process.env.VERCEL_PROJECT_PRODUCTION_URL,
+    process.env.VERCEL_URL,
+  ]) {
+    const origin = normalizeOriginUrl(candidate)
+    if (origin) {
+      origins.add(origin)
     }
   }
   return Array.from(origins)

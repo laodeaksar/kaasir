@@ -29,7 +29,7 @@ export default defineConfig({
     tailwindcss(),
     tanstackStart(),
     nitro(),
-    react(),
+    react({ compiler: true }),
     redact(),
   ],
   server: {
