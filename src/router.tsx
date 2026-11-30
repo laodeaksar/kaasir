@@ -4,7 +4,17 @@ import { createQueryClient } from '@/lib/query-client'
 import { routeTree } from './routeTree.gen'
 
 export function getRouter() {
-  const queryClient = createQueryClient()
+  let navigateToLogin: (() => void) | undefined
+
+  const queryClient = createQueryClient({
+    onUnauthorized: () => {
+      if (navigateToLogin) {
+        navigateToLogin()
+        return
+      }
+      window.location.replace('/login')
+    },
+  })
 
   const router = createRouter({
     routeTree,
@@ -17,6 +27,10 @@ export function getRouter() {
     defaultPreload: 'intent',
     scrollRestoration: true,
   })
+
+  navigateToLogin = () => {
+    void router.navigate({ to: '/login', replace: true })
+  }
 
   setupRouterSsrQueryIntegration({
     router,

@@ -13,13 +13,29 @@ import {
 import { Badge } from '@/components/atoms/Badge'
 import { HeaderButton } from '@/components/molecules/HeaderButton'
 import { PageHeader } from '@/components/molecules/PageHeader'
+import { MonthlySalesDashboard } from '@/components/organisms/dashboard/MonthlySalesDashboard'
 import { requireSession } from '@/lib/route-guards'
+import { getCurrentMonthWita, getTodayWita } from '@/lib/wita'
 import { useAdminCheckQuery } from '@/queries/auth'
+import { reportSummaryQueryOptions } from '@/queries/reports'
 
 export const Route = createFileRoute('/')({
   beforeLoad: ({ context }) => {
     const session = requireSession(context)
     return { session }
+  },
+  loader: ({ context }) => {
+    if (context.session.user.role === 'admin') {
+      void context.queryClient
+        .ensureQueryData(
+          reportSummaryQueryOptions({
+            jenis: 'bulanan',
+            tanggal: getTodayWita(),
+            bulan: getCurrentMonthWita(),
+          }),
+        )
+        .catch(() => undefined)
+    }
   },
   component: HomePage,
 })
@@ -68,6 +84,8 @@ function HomePage() {
           </div>
         )}
       </div>
+
+      {isAdmin && <MonthlySalesDashboard />}
 
       <div className="space-y-3">
         <h2 className="text-sm font-semibold text-base-content/70">

@@ -1,4 +1,5 @@
 import { useMemo } from 'react'
+import type { ReactNode } from 'react'
 import { barY, defineChart } from '@tanstack/charts'
 import { Chart } from '@tanstack/charts/react/tooltip'
 import { scaleBand } from '@tanstack/charts/scales/band'
@@ -13,11 +14,13 @@ import type { DailySalesPoint } from '@/queries/reports'
 export interface MonthlySalesChartProps {
   data: ReadonlyArray<DailySalesPoint>
   monthLabel: string
+  emptyAction?: ReactNode
 }
 
 export function MonthlySalesChart({
   data,
   monthLabel,
+  emptyAction,
 }: MonthlySalesChartProps) {
   const stats = useMemo(() => {
     let maxSales = 0
@@ -129,6 +132,7 @@ export function MonthlySalesChart({
         icon={<BarChart3 className="size-6" aria-hidden="true" />}
         title={`Belum ada penjualan pada ${monthLabel}`}
         description="Grafik penjualan per hari akan tampil otomatis setelah ada transaksi penjualan pada bulan ini."
+        action={emptyAction}
       />
     )
   }
