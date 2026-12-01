@@ -34,9 +34,25 @@ export function resolveInitialTheme(): ThemeName {
   return getStoredTheme() ?? getSystemTheme()
 }
 
+export const THEME_META_COLORS: Record<ThemeName, string> = {
+  light: '#ffffff',
+  dark: '#1a1f28',
+}
+
+function syncThemeColorMeta(theme: ThemeName): void {
+  if (typeof document === 'undefined') {
+    return
+  }
+  const meta = document.querySelector('meta[name="theme-color"]')
+  if (meta) {
+    meta.setAttribute('content', THEME_META_COLORS[theme])
+  }
+}
+
 export function applyTheme(theme: ThemeName): void {
   if (typeof document !== 'undefined') {
     document.documentElement.setAttribute('data-theme', theme)
+    syncThemeColorMeta(theme)
   }
   if (typeof window !== 'undefined') {
     try {
@@ -62,6 +78,7 @@ export function subscribeTheme(listener: () => void): () => void {
     if (event.key === THEME_STORAGE_KEY) {
       const next = getStoredTheme() ?? getSystemTheme()
       document.documentElement.setAttribute('data-theme', next)
+      syncThemeColorMeta(next)
       listener()
     }
   }
@@ -71,6 +88,7 @@ export function subscribeTheme(listener: () => void): () => void {
     if (!getStoredTheme()) {
       const next = getSystemTheme()
       document.documentElement.setAttribute('data-theme', next)
+      syncThemeColorMeta(next)
       listener()
     }
   }
@@ -85,4 +103,4 @@ export function subscribeTheme(listener: () => void): () => void {
   }
 }
 
-export const THEME_INIT_SCRIPT = `(function(){try{var t=localStorage.getItem('${THEME_STORAGE_KEY}');if(t==='light'||t==='dark'){document.documentElement.setAttribute('data-theme',t);}else if(window.matchMedia('(prefers-color-scheme: dark)').matches){document.documentElement.setAttribute('data-theme','dark');}else{document.documentElement.setAttribute('data-theme','light');}}catch(e){}})();`
+export const THEME_INIT_SCRIPT = `(function(){try{var t=localStorage.getItem('${THEME_STORAGE_KEY}');var resolved=(t==='light'||t==='dark')?t:(window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');document.documentElement.setAttribute('data-theme',resolved);var m=document.querySelector('meta[name="theme-color"]');if(m){m.setAttribute('content',resolved==='dark'?'${THEME_META_COLORS.dark}':'${THEME_META_COLORS.light}');}}catch(e){}})();`

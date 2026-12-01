@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import type { ReactNode } from 'react'
 import type { QueryClient } from '@tanstack/react-query'
 import {
@@ -13,7 +14,9 @@ import {
 } from '@tanstack/react-router'
 import { AlertTriangle, FileQuestion, Home, RefreshCw } from 'lucide-react'
 import { Button } from '@/components/atoms/Button'
+import { PWAProvider } from '@/components/atoms/PWAProvider'
 import { ThemeProvider } from '@/components/atoms/ThemeProvider'
+import { OfflineIndicator } from '@/components/molecules/OfflineIndicator'
 import { ConfirmProvider } from '@/components/organisms/ConfirmProvider'
 import { StockAlertLoginTrigger } from '@/components/organisms/StockAlertLoginTrigger'
 import { ToastProvider } from '@/components/organisms/ToastProvider'
@@ -71,10 +74,17 @@ export const Route = createRootRouteWithContext<RouterContext>()({
           content:
             'Aplikasi web sederhana untuk mencatat barang masuk, penjualan kasir, dan utang pembeli toko sembako.',
         },
+        { name: 'theme-color', content: '#ffffff' },
+        { name: 'mobile-web-app-capable', content: 'yes' },
+        { name: 'apple-mobile-web-app-capable', content: 'yes' },
+        { name: 'apple-mobile-web-app-status-bar-style', content: 'default' },
+        { name: 'apple-mobile-web-app-title', content: appName },
       ],
       links: [
         { rel: 'stylesheet', href: appCss },
-        { rel: 'icon', type: 'image/svg+xml', href: '/favicon.svg' },
+        { rel: 'manifest', href: '/api/manifest.webmanifest' },
+        { rel: 'icon', type: 'image/svg+xml', href: '/icon.svg' },
+        { rel: 'apple-touch-icon', href: '/apple-touch-icon.png' },
         { rel: 'preconnect', href: 'https://fonts.googleapis.com' },
         {
           rel: 'preconnect',
@@ -103,9 +113,11 @@ function RootDocument({ children }: { children: ReactNode }) {
       </head>
       <body>
         <ThemeProvider>
-          <ToastProvider>
-            <ConfirmProvider>{children}</ConfirmProvider>
-          </ToastProvider>
+          <PWAProvider>
+            <ToastProvider>
+              <ConfirmProvider>{children}</ConfirmProvider>
+            </ToastProvider>
+          </PWAProvider>
         </ThemeProvider>
         <Scripts />
       </body>
@@ -136,8 +148,31 @@ function RootRouteComponent() {
     await navigate({ to: '/login' })
   }
 
+  useEffect(() => {
+    if (typeof document === 'undefined' || !appName) {
+      return
+    }
+    document.title = `${appName} — Pencatatan Stok Sembako`
+    const appleTitle = document.querySelector(
+      'meta[name="apple-mobile-web-app-title"]',
+    )
+    if (appleTitle) {
+      appleTitle.setAttribute('content', appName)
+    }
+    try {
+      window.localStorage.setItem('kasiar-app-name', appName)
+    } catch {
+      // Abaikan jika penyimpanan lokal browser dibatasi
+    }
+  }, [appName])
+
   if (isLoginRoute) {
-    return <Outlet />
+    return (
+      <>
+        <OfflineIndicator />
+        <Outlet />
+      </>
+    )
   }
 
   return (

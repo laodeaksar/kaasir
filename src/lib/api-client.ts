@@ -33,8 +33,21 @@ export class ApiError extends Error {
   }
 }
 
+export const OFFLINE_WRITE_MESSAGE =
+  'Koneksi internet terputus. Pencatatan kasir, barang masuk, dan perubahan data memerlukan internet agar stok tetap akurat. Sambungkan internet lalu coba simpan kembali.'
+
+export const OFFLINE_READ_MESSAGE =
+  'Koneksi internet terputus. Tidak dapat memuat data terbaru dari server. Periksa koneksi internet Anda lalu coba lagi.'
+
 export function isApiError(error: unknown): error is ApiError {
   return error instanceof ApiError
+}
+
+export function isOfflineError(error: unknown): boolean {
+  return (
+    error instanceof ApiError &&
+    (error.code === 'OFFLINE' || error.status === 0)
+  )
 }
 
 export function getErrorMessage(
@@ -196,6 +209,17 @@ export async function apiRequest<TResponse>(
     requestHeaders.set('Content-Type', 'application/json')
   }
 
+  const method = (rest.method ?? 'GET').toUpperCase()
+  const isWriteMethod = !['GET', 'HEAD', 'OPTIONS'].includes(method)
+
+  if (typeof window !== 'undefined' && window.navigator.onLine === false) {
+    throw new ApiError(
+      503,
+      isWriteMethod ? OFFLINE_WRITE_MESSAGE : OFFLINE_READ_MESSAGE,
+      { code: 'OFFLINE' },
+    )
+  }
+
   let response: Response
   try {
     response = await executeApiFetch(url, {
@@ -209,9 +233,16 @@ export async function apiRequest<TResponse>(
             : JSON.stringify(body),
     })
   } catch {
+    const isBrowserOffline =
+      typeof window !== 'undefined' && window.navigator.onLine === false
     throw new ApiError(
-      0,
-      'Tidak dapat terhubung ke server. Periksa koneksi internet Anda.',
+      isBrowserOffline ? 503 : 0,
+      isBrowserOffline
+        ? isWriteMethod
+          ? OFFLINE_WRITE_MESSAGE
+          : OFFLINE_READ_MESSAGE
+        : 'Tidak dapat terhubung ke server. Periksa koneksi internet Anda lalu coba lagi.',
+      { code: isBrowserOffline ? 'OFFLINE' : 'NETWORK_ERROR' },
     )
   }
 

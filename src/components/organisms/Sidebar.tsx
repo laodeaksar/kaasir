@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react'
 import { ThemeToggle } from '@/components/atoms/ThemeToggle'
+import { PWAInstallButton } from '@/components/molecules/PWAInstallButton'
 import { cn } from '@/lib/cn'
 import type { SessionUser } from '@/server/auth'
 
@@ -251,6 +252,12 @@ export function Sidebar({
             </p>
           </div>
         )}
+
+        <PWAInstallButton
+          variant="sidebar"
+          appName={appName}
+          onActionComplete={onClose}
+        />
 
         <div className="flex items-center justify-between gap-2">
           <span className="text-xs font-medium text-base-content/60 px-2">

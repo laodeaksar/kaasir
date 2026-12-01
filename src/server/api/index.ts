@@ -113,12 +113,70 @@ export const apiApp = new Hono<ApiEnv>().basePath('/api')
 
 apiApp.use('*', verifySameOrigin())
 
+function buildManifestShortName(appName: string): string {
+  const cleaned = appName.trim() || 'Kasiar'
+  if (cleaned.length <= 12) {
+    return cleaned
+  }
+  const firstWord = cleaned.split(/\s+/)[0] ?? cleaned
+  if (firstWord.length > 0 && firstWord.length <= 12) {
+    return firstWord
+  }
+  return cleaned.slice(0, 12).trim()
+}
+
 // Konfigurasi publik non-sensitif (nama aplikasi dibaca dari tabel settings)
 apiApp.get('/app-config', async (c) => {
   const appName = await getAppNameFromDb()
   return c.json({
     appName,
     databaseConfigured: isDatabaseConfigured(),
+  })
+})
+
+// Web App Manifest dinamis mengikuti Nama Aplikasi dari tabel settings
+apiApp.get('/manifest.webmanifest', async () => {
+  const appName = await getAppNameFromDb()
+  const manifest = {
+    id: '/',
+    name: appName,
+    short_name: buildManifestShortName(appName),
+    description:
+      'Aplikasi web sederhana untuk mencatat barang masuk, penjualan kasir, dan utang pembeli toko sembako.',
+    start_url: '/',
+    scope: '/',
+    display: 'standalone',
+    lang: 'id',
+    theme_color: '#ffffff',
+    background_color: '#f8f9fb',
+    icons: [
+      {
+        src: '/pwa-192x192.png',
+        sizes: '192x192',
+        type: 'image/png',
+        purpose: 'any',
+      },
+      {
+        src: '/pwa-512x512.png',
+        sizes: '512x512',
+        type: 'image/png',
+        purpose: 'any',
+      },
+      {
+        src: '/pwa-maskable-512x512.png',
+        sizes: '512x512',
+        type: 'image/png',
+        purpose: 'maskable',
+      },
+    ],
+  }
+
+  return new Response(JSON.stringify(manifest, null, 2), {
+    status: 200,
+    headers: {
+      'Content-Type': 'application/manifest+json; charset=utf-8',
+      'Cache-Control': 'no-cache',
+    },
   })
 })
 

@@ -86,7 +86,11 @@ function QuickPaymentContent({
         title="Tidak ada utang yang belum lunas"
         description="Semua catatan utang pembeli saat ini sudah lunas."
         action={
-          <Link to="/kasir" search={{ kembali: '/utang' }} onClick={onClose}>
+          <Link
+            to="/kasir"
+            search={{ aksi: 'tambah', kembali: '/utang' }}
+            onClick={onClose}
+          >
             <Button
               type="button"
               variant="primary"

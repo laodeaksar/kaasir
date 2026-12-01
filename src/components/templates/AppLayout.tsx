@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { ReactNode } from 'react'
+import { OfflineIndicator } from '@/components/molecules/OfflineIndicator'
 import { Navbar } from '@/components/organisms/Navbar'
 import { Sidebar } from '@/components/organisms/Sidebar'
 import type { SessionUser } from '@/server/auth'
@@ -51,6 +52,8 @@ export function AppLayout({
           onLogout={onLogout}
           isLoggingOut={isLoggingOut}
         />
+
+        <OfflineIndicator />
 
         <main className="flex-1 px-4 py-6 sm:px-6 lg:px-8">
           <div className="mx-auto w-full max-w-6xl">{children}</div>

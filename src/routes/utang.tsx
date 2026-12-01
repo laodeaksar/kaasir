@@ -262,7 +262,7 @@ function UtangPage() {
                     >
                       Lihat Semua Riwayat Utang
                     </Button>
-                    <Link to="/kasir" search={{ kembali: '/utang' }}>
+                    <Link to="/kasir" search={{ aksi: 'tambah', kembali: '/utang' }}>
                       <Button
                         type="button"
                         variant="primary"
@@ -282,7 +282,7 @@ function UtangPage() {
                 description:
                   'Transaksi penjualan dengan cara bayar Utang di halaman Kasir akan otomatis muncul di sini.',
                 action: (
-                  <Link to="/kasir" search={{ kembali: '/utang' }}>
+                  <Link to="/kasir" search={{ aksi: 'tambah', kembali: '/utang' }}>
                     <Button
                       type="button"
                       variant="primary"

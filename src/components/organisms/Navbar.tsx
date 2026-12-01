@@ -1,6 +1,7 @@
 import { LogOut, Menu, Store, TriangleAlert } from 'lucide-react'
 import { Link } from '@tanstack/react-router'
 import { ThemeToggle } from '@/components/atoms/ThemeToggle'
+import { PWAInstallButton } from '@/components/molecules/PWAInstallButton'
 import { cn } from '@/lib/cn'
 import type { SessionUser } from '@/server/auth'
 
@@ -94,6 +95,8 @@ export function Navbar({
             </span>
           </div>
         )}
+
+        <PWAInstallButton variant="navbar" appName={appName} />
 
         <ThemeToggle compact />
 

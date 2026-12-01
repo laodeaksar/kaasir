@@ -1,8 +1,9 @@
 import { useMemo, useRef, useState } from 'react'
-import type { RefObject } from 'react'
 import { Link } from '@tanstack/react-router'
 import {
   AlertCircle,
+  ArrowLeft,
+  ArrowRight,
   Banknote,
   CheckCircle2,
   Minus,
@@ -18,6 +19,7 @@ import { Skeleton } from '@/components/atoms/Skeleton'
 import { EmptyState } from '@/components/molecules/EmptyState'
 import { NumberField, SelectField } from '@/components/molecules/FormFields'
 import type { SelectOption } from '@/components/molecules/FormFields'
+import { Modal } from '@/components/organisms/Modal'
 import { getErrorMessage, isApiError } from '@/lib/api-client'
 import { cn } from '@/lib/cn'
 import { useConfirm } from '@/lib/confirm'
@@ -43,6 +45,8 @@ import { useCreateSaleMutation } from '@/queries/sales'
 import type { PaymentStatus } from '@/validators/sales'
 import { CustomerFormModal } from './CustomerFormModal'
 
+type SaleStep = 1 | 2 | 3
+
 interface CartEntry {
   productId: string
   quantity: number
@@ -60,17 +64,34 @@ interface ServerInsufficientItem {
 const EMPTY_PRODUCTS: ReadonlyArray<ProductOption> = []
 const EMPTY_CUSTOMERS: ReadonlyArray<CustomerOption> = []
 
-export interface CashierPanelProps {
-  sectionRef?: RefObject<HTMLDivElement | null>
+const SALE_STEPS: ReadonlyArray<{
+  step: SaleStep
+  label: string
+}> = [
+  { step: 1, label: 'Pilih Barang' },
+  { step: 2, label: 'Cek Keranjang' },
+  { step: 3, label: 'Pembayaran' },
+]
+
+export interface SaleFormModalProps {
+  open: boolean
+  onClose: () => void
 }
 
-export function CashierPanel({ sectionRef }: CashierPanelProps) {
+interface SaleFormContentProps {
+  onClose: () => void
+}
+
+function SaleFormContent({ onClose }: SaleFormContentProps) {
   const toast = useToast()
   const confirm = useConfirm()
 
   const productsQuery = useProductOptionsQuery()
+  const [step, setStep] = useState<SaleStep>(1)
   const [paymentStatus, setPaymentStatus] = useState<PaymentStatus>('lunas')
-  const customersQuery = useCustomerOptionsQuery(paymentStatus === 'utang')
+  const customersQuery = useCustomerOptionsQuery(
+    step === 3 && paymentStatus === 'utang',
+  )
   const createSaleMutation = useCreateSaleMutation()
 
   const [selectedProductId, setSelectedProductId] = useState('')
@@ -226,6 +247,55 @@ export function CashierPanel({ sectionRef }: CashierPanelProps) {
     })
   }
 
+  const validateCartStockLocally = (): boolean => {
+    const neededByNameId = new Map<
+      string,
+      {
+        productName: string
+        baseUnit: BaseUnit
+        availableStock: number
+        neededTenths: number
+        labels: Array<string>
+      }
+    >()
+
+    for (const item of enrichedCart) {
+      const pnId = item.product.productNameId
+      const prev = neededByNameId.get(pnId)
+      const baseTenths = toTenths(item.baseQuantity)
+      if (prev) {
+        prev.neededTenths += baseTenths
+        prev.labels.push(item.product.label)
+      } else {
+        neededByNameId.set(pnId, {
+          productName: item.product.productName,
+          baseUnit: item.product.baseUnit,
+          availableStock: item.product.stock,
+          neededTenths: baseTenths,
+          labels: [item.product.label],
+        })
+      }
+    }
+
+    for (const group of neededByNameId.values()) {
+      if (
+        toTenths(group.availableStock) <= 0 ||
+        group.neededTenths > toTenths(group.availableStock)
+      ) {
+        showStockWarningModal(
+          group.productName,
+          group.availableStock,
+          group.baseUnit,
+          fromTenths(group.neededTenths),
+          group.labels,
+        )
+        return false
+      }
+    }
+
+    return true
+  }
+
   const handleAddToCart = () => {
     setPickerError(null)
     setCheckoutError(null)
@@ -252,7 +322,6 @@ export function CashierPanel({ sectionRef }: CashierPanelProps) {
       toTenths(existing?.quantity ?? 0) + toTenths(selectedQty),
     )
 
-    // Jumlahkan seluruh kebutuhan dasar untuk NAMA BARANG yang sama di keranjang
     const totalNeededTenths = calculateTotalBaseTenthsForName(
       selectedProduct.productNameId,
       { productId: selectedProductId, quantity: nextItemQty },
@@ -335,6 +404,23 @@ export function CashierPanel({ sectionRef }: CashierPanelProps) {
     setCustomerId(created.id)
   }
 
+  const handleGoToStep = (targetStep: SaleStep) => {
+    setPickerError(null)
+    setCheckoutError(null)
+    setCustomerError(null)
+
+    if (targetStep > 1 && enrichedCart.length === 0) {
+      setPickerError('Tambahkan minimal 1 barang ke keranjang terlebih dahulu.')
+      return
+    }
+
+    if (targetStep === 3 && !validateCartStockLocally()) {
+      return
+    }
+
+    setStep(targetStep)
+  }
+
   const handleSaveSale = async () => {
     if (isSubmittingRef.current || createSaleMutation.isPending) {
       return
@@ -345,53 +431,12 @@ export function CashierPanel({ sectionRef }: CashierPanelProps) {
 
     if (enrichedCart.length === 0) {
       setCheckoutError('Tambahkan minimal 1 barang ke keranjang.')
+      setStep(1)
       return
     }
 
-    // Periksa stok gabungan per NAMA BARANG sebelum kirim ke server
-    const neededByNameId = new Map<
-      string,
-      {
-        productName: string
-        baseUnit: BaseUnit
-        availableStock: number
-        neededTenths: number
-        labels: Array<string>
-      }
-    >()
-
-    for (const item of enrichedCart) {
-      const pnId = item.product.productNameId
-      const prev = neededByNameId.get(pnId)
-      const baseTenths = toTenths(item.baseQuantity)
-      if (prev) {
-        prev.neededTenths += baseTenths
-        prev.labels.push(item.product.label)
-      } else {
-        neededByNameId.set(pnId, {
-          productName: item.product.productName,
-          baseUnit: item.product.baseUnit,
-          availableStock: item.product.stock,
-          neededTenths: baseTenths,
-          labels: [item.product.label],
-        })
-      }
-    }
-
-    for (const group of neededByNameId.values()) {
-      if (
-        toTenths(group.availableStock) <= 0 ||
-        group.neededTenths > toTenths(group.availableStock)
-      ) {
-        showStockWarningModal(
-          group.productName,
-          group.availableStock,
-          group.baseUnit,
-          fromTenths(group.neededTenths),
-          group.labels,
-        )
-        return
-      }
+    if (!validateCartStockLocally()) {
+      return
     }
 
     if (paymentStatus === 'utang' && !customerId) {
@@ -420,12 +465,7 @@ export function CashierPanel({ sectionRef }: CashierPanelProps) {
         `Total ${formatRupiah(res.data.total)} · ${statusText}. Stok barang sudah berkurang otomatis.`,
       )
 
-      setCart([])
-      setPaymentStatus('lunas')
-      setCustomerId('')
-      setSelectedProductId('')
-      setSelectedQty(1)
-      setPickerResetKey((prev) => prev + 1)
+      onClose()
     } catch (error) {
       if (isApiError(error) && error.code === 'INSUFFICIENT_STOCK') {
         void productsQuery.refetch()
@@ -478,9 +518,9 @@ export function CashierPanel({ sectionRef }: CashierPanelProps) {
             aria-hidden="true"
           />
           <div className="space-y-1">
-            <h2 className="text-sm font-semibold text-base-content">
+            <h3 className="text-sm font-semibold text-base-content">
               Gagal memuat daftar barang
-            </h2>
+            </h3>
             <p className="text-xs text-base-content/75">
               {getErrorMessage(
                 productsQuery.error,
@@ -508,24 +548,49 @@ export function CashierPanel({ sectionRef }: CashierPanelProps) {
     isValidQuantityForType(selectedProduct.type, selectedQty)
 
   return (
-    <div
-      ref={sectionRef}
-      tabIndex={-1}
-      className="grid grid-cols-1 gap-6 lg:grid-cols-12 outline-none"
-    >
-      {/* Kiri: Pilih Barang & Keranjang */}
-      <div className="lg:col-span-7 space-y-5">
-        <div className="rounded-box border border-base-300 bg-base-100 p-5 space-y-4">
-          <div>
-            <h2 className="text-base font-bold text-base-content">
-              1. Tambah Barang ke Keranjang
-            </h2>
-            <p className="text-xs text-base-content/70 mt-0.5">
-              Pilih barang sesuai jenisnya (eceran, dus, rak, atau karung).
-              Penjualan melebihi stok akan otomatis diblokir.
-            </p>
-          </div>
+    <div className="space-y-5">
+      {/* Indikator Langkah (daisyUI steps) */}
+      <nav aria-label="Langkah transaksi kasir">
+        <ul className="steps steps-horizontal w-full text-xs sm:text-sm">
+          {SALE_STEPS.map((item) => {
+            const isCompletedOrActive = step >= item.step
+            const canClick =
+              !createSaleMutation.isPending &&
+              (item.step <= step || enrichedCart.length > 0)
 
+            return (
+              <li
+                key={item.step}
+                className={cn(
+                  'step',
+                  isCompletedOrActive && 'step-primary',
+                )}
+              >
+                <button
+                  type="button"
+                  disabled={!canClick}
+                  onClick={() => handleGoToStep(item.step)}
+                  className={cn(
+                    'mt-1 text-xs font-medium transition-colors sm:text-sm',
+                    step === item.step
+                      ? 'font-semibold text-primary'
+                      : canClick
+                        ? 'text-base-content/75 hover:text-primary cursor-pointer'
+                        : 'text-base-content/45 cursor-not-allowed',
+                  )}
+                  aria-current={step === item.step ? 'step' : undefined}
+                >
+                  {item.label}
+                </button>
+              </li>
+            )
+          })}
+        </ul>
+      </nav>
+
+      {/* LANGKAH 1: PILIH BARANG */}
+      {step === 1 && (
+        <div className="space-y-4">
           {products.length === 0 ? (
             <div
               role="status"
@@ -551,7 +616,7 @@ export function CashierPanel({ sectionRef }: CashierPanelProps) {
               </Link>
             </div>
           ) : (
-            <div className="space-y-3">
+            <div className="space-y-3 rounded-box border border-base-300 bg-base-200/30 p-4">
               {pickerError && (
                 <div
                   role="alert"
@@ -601,7 +666,7 @@ export function CashierPanel({ sectionRef }: CashierPanelProps) {
                             selectedProduct.type,
                             selectedProduct.contentSize,
                           )
-                        : undefined
+                        : 'Pilih barang sesuai jenisnya (eceran, dus, rak, atau karung).'
                     }
                     required
                     disabled={createSaleMutation.isPending}
@@ -644,7 +709,7 @@ export function CashierPanel({ sectionRef }: CashierPanelProps) {
               </div>
 
               {pickerValidQty && selectedProduct && (
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-field border border-base-300 bg-base-200/50 px-3 py-2 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-field border border-base-300 bg-base-100 px-3 py-2 text-xs">
                   <span className="font-medium text-base-content tabular-nums">
                     Konversi:{' '}
                     {formatConversionPreview(
@@ -680,133 +745,316 @@ export function CashierPanel({ sectionRef }: CashierPanelProps) {
               </div>
             </div>
           )}
-        </div>
 
-        {/* Daftar Keranjang */}
-        <div className="rounded-box border border-base-300 bg-base-100 p-5 space-y-4">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-base font-bold text-base-content">
-              2. Keranjang Belanja
-            </h2>
-            {enrichedCart.length > 0 && (
+          {/* Ringkasan Cepat Barang yang Sudah Masuk Keranjang */}
+          <div className="rounded-box border border-base-300 bg-base-100 p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <ShoppingCart
+                  className="size-4 text-primary"
+                  aria-hidden="true"
+                />
+                <h3 className="text-sm font-semibold text-base-content">
+                  Isi Keranjang
+                </h3>
+              </div>
               <span className="text-xs font-medium text-base-content/65 tabular-nums">
                 {enrichedCart.length} jenis barang
               </span>
+            </div>
+
+            {enrichedCart.length === 0 ? (
+              <p className="py-3 text-center text-xs text-base-content/65">
+                Belum ada barang di keranjang. Pilih barang di atas lalu tekan{' '}
+                <strong className="text-base-content">Tambah ke Keranjang</strong>.
+              </p>
+            ) : (
+              <>
+                <ul className="divide-y divide-base-300">
+                  {enrichedCart.map((item) => (
+                    <li
+                      key={item.productId}
+                      className="flex items-center justify-between gap-2 py-2 first:pt-0 last:pb-0 text-sm"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate font-medium text-base-content">
+                          {item.product.label}
+                        </p>
+                        <p className="text-xs text-base-content/65 tabular-nums">
+                          {formatQuantity(item.quantity)} {item.product.type} ×{' '}
+                          {formatRupiah(item.product.sellPrice)}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="font-semibold tabular-nums text-base-content">
+                          {formatRupiah(item.subtotal)}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveCartItem(item.productId)}
+                          className="btn btn-ghost btn-xs btn-square text-error hover:bg-error/10"
+                          aria-label={`Hapus ${item.product.label}`}
+                        >
+                          <Trash2 className="size-3.5" aria-hidden="true" />
+                        </button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+
+                <div className="flex items-center justify-between border-t border-base-300 pt-2.5 text-sm">
+                  <span className="font-medium text-base-content/75">
+                    Total Sementara
+                  </span>
+                  <span className="text-base font-bold tabular-nums text-base-content">
+                    {formatRupiah(grandTotal)}
+                  </span>
+                </div>
+              </>
             )}
+          </div>
+
+          <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end">
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={onClose}
+              disabled={createSaleMutation.isPending}
+              className="w-full sm:w-auto"
+            >
+              Batal
+            </Button>
+            <Button
+              type="button"
+              variant="primary"
+              onClick={() => handleGoToStep(2)}
+              disabled={enrichedCart.length === 0}
+              rightIcon={<ArrowRight className="size-4" aria-hidden="true" />}
+              className="w-full sm:w-auto"
+            >
+              Lanjut ke Keranjang ({enrichedCart.length})
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {/* LANGKAH 2: CEK KERANJANG */}
+      {step === 2 && (
+        <div className="space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-bold text-base-content">
+                Periksa Barang & Jumlah Belanja
+              </h3>
+              <p className="text-xs text-base-content/70">
+                Sesuaikan jumlah barang atau tambahkan barang lain sebelum
+                lanjut ke pembayaran.
+              </p>
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setStep(1)}
+              leftIcon={<Plus className="size-3.5" aria-hidden="true" />}
+              className="shrink-0"
+            >
+              Tambah Barang
+            </Button>
           </div>
 
           {enrichedCart.length === 0 ? (
             <EmptyState
               icon={<ShoppingCart className="size-6" aria-hidden="true" />}
-              title="Keranjang masih kosong"
-              description="Pilih barang dan jumlah di atas, lalu tekan Tambah ke Keranjang."
-              className="py-8"
+              title="Keranjang kosong"
+              description="Kembali ke langkah pertama untuk menambahkan barang belanja."
+              action={
+                <Button
+                  type="button"
+                  variant="primary"
+                  onClick={() => setStep(1)}
+                  leftIcon={<Plus className="size-4" aria-hidden="true" />}
+                >
+                  Pilih Barang
+                </Button>
+              }
+              className="py-6"
             />
           ) : (
-            <ul className="divide-y divide-base-300">
-              {enrichedCart.map((item) => {
-                const stepDelta = isDecimalAllowedForType(item.product.type)
-                  ? 0.5
-                  : 1
-                const showConversionLine = item.product.contentSize > 1
+            <>
+              <div className="rounded-box border border-base-300 bg-base-100 p-4">
+                <ul className="divide-y divide-base-300">
+                  {enrichedCart.map((item) => {
+                    const stepDelta = isDecimalAllowedForType(item.product.type)
+                      ? 0.5
+                      : 1
+                    const showConversionLine = item.product.contentSize > 1
 
-                return (
-                  <li
-                    key={item.productId}
-                    className="py-3.5 first:pt-0 last:pb-0 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
-                  >
-                    <div className="min-w-0 space-y-0.5">
-                      <p className="font-semibold text-base-content truncate">
-                        {item.product.label}
-                      </p>
-                      <p className="text-xs text-base-content/65 tabular-nums">
-                        {formatRupiah(item.product.sellPrice)} /{' '}
-                        {item.product.type} · Stok {item.product.productName}:{' '}
-                        {formatQuantity(item.product.stock)}{' '}
-                        {item.product.baseUnit}
-                      </p>
-                      {showConversionLine && (
-                        <p className="text-xs font-medium text-primary tabular-nums">
-                          {formatConversionPreview(
-                            item.quantity,
-                            item.product.type,
-                            item.product.contentSize,
+                    return (
+                      <li
+                        key={item.productId}
+                        className="py-3.5 first:pt-0 last:pb-0 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
+                      >
+                        <div className="min-w-0 space-y-0.5">
+                          <p className="font-semibold text-base-content truncate">
+                            {item.product.label}
+                          </p>
+                          <p className="text-xs text-base-content/65 tabular-nums">
+                            {formatRupiah(item.product.sellPrice)} /{' '}
+                            {item.product.type} · Stok{' '}
+                            {item.product.productName}:{' '}
+                            {formatQuantity(item.product.stock)}{' '}
+                            {item.product.baseUnit}
+                          </p>
+                          {showConversionLine && (
+                            <p className="text-xs font-medium text-primary tabular-nums">
+                              {formatConversionPreview(
+                                item.quantity,
+                                item.product.type,
+                                item.product.contentSize,
+                              )}
+                            </p>
                           )}
-                        </p>
-                      )}
-                    </div>
+                        </div>
 
-                    <div className="flex items-center justify-between gap-3 sm:justify-end">
-                      <div
-                        className="join"
-                        role="group"
-                        aria-label={`Ubah jumlah ${item.product.label}`}
-                      >
-                        <button
-                          type="button"
-                          onClick={() =>
-                            handleStepCartItem(item.productId, -stepDelta)
-                          }
-                          disabled={createSaleMutation.isPending}
-                          className="btn join-item btn-sm min-h-10 btn-ghost border border-base-300"
-                          aria-label={`Kurangi ${item.product.label}`}
-                        >
-                          <Minus className="size-4" aria-hidden="true" />
-                        </button>
-                        <span className="join-item flex min-h-10 min-w-14 items-center justify-center border-y border-base-300 bg-base-200/50 px-2.5 text-sm font-semibold tabular-nums text-base-content">
-                          {formatQuantity(item.quantity)}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            handleStepCartItem(item.productId, stepDelta)
-                          }
-                          disabled={createSaleMutation.isPending}
-                          className="btn join-item btn-sm min-h-10 btn-ghost border border-base-300"
-                          aria-label={`Tambah ${item.product.label}`}
-                        >
-                          <Plus className="size-4" aria-hidden="true" />
-                        </button>
-                      </div>
+                        <div className="flex items-center justify-between gap-2.5 sm:justify-end">
+                          <div
+                            className="join"
+                            role="group"
+                            aria-label={`Ubah jumlah ${item.product.label}`}
+                          >
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleStepCartItem(item.productId, -stepDelta)
+                              }
+                              disabled={createSaleMutation.isPending}
+                              className="btn join-item btn-sm min-h-10 btn-ghost border border-base-300"
+                              aria-label={`Kurangi ${item.product.label}`}
+                            >
+                              <Minus className="size-4" aria-hidden="true" />
+                            </button>
+                            <span className="join-item flex min-h-10 min-w-14 items-center justify-center border-y border-base-300 bg-base-200/50 px-2.5 text-sm font-semibold tabular-nums text-base-content">
+                              {formatQuantity(item.quantity)}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleStepCartItem(item.productId, stepDelta)
+                              }
+                              disabled={createSaleMutation.isPending}
+                              className="btn join-item btn-sm min-h-10 btn-ghost border border-base-300"
+                              aria-label={`Tambah ${item.product.label}`}
+                            >
+                              <Plus className="size-4" aria-hidden="true" />
+                            </button>
+                          </div>
 
-                      <span className="min-w-24 text-right text-sm font-bold tabular-nums text-base-content">
-                        {formatRupiah(item.subtotal)}
-                      </span>
+                          <span className="min-w-24 text-right text-sm font-bold tabular-nums text-base-content">
+                            {formatRupiah(item.subtotal)}
+                          </span>
 
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => handleRemoveCartItem(item.productId)}
-                        disabled={createSaleMutation.isPending}
-                        aria-label={`Hapus ${item.product.label} dari keranjang`}
-                        className="min-h-10 px-2.5 text-error hover:bg-error/10"
-                      >
-                        <Trash2 className="size-4" aria-hidden="true" />
-                      </Button>
-                    </div>
-                  </li>
-                )
-              })}
-            </ul>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => handleRemoveCartItem(item.productId)}
+                            disabled={createSaleMutation.isPending}
+                            aria-label={`Hapus ${item.product.label} dari keranjang`}
+                            className="min-h-10 px-2.5 text-error hover:bg-error/10"
+                          >
+                            <Trash2 className="size-4" aria-hidden="true" />
+                          </Button>
+                        </div>
+                      </li>
+                    )
+                  })}
+                </ul>
+              </div>
+
+              <div className="rounded-box bg-base-200 p-4 flex items-center justify-between gap-3">
+                <div>
+                  <p className="text-xs text-base-content/70">
+                    Total ({enrichedCart.length} jenis barang)
+                  </p>
+                  <p className="text-sm font-medium text-base-content">
+                    Total Harga
+                  </p>
+                </div>
+                <span className="text-2xl font-bold tracking-tight tabular-nums text-base-content">
+                  {formatRupiah(grandTotal)}
+                </span>
+              </div>
+            </>
           )}
+
+          <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-between">
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => setStep(1)}
+              leftIcon={<ArrowLeft className="size-4" aria-hidden="true" />}
+              className="w-full sm:w-auto"
+            >
+              Kembali
+            </Button>
+            <Button
+              type="button"
+              variant="primary"
+              onClick={() => handleGoToStep(3)}
+              disabled={enrichedCart.length === 0}
+              rightIcon={<ArrowRight className="size-4" aria-hidden="true" />}
+              className="w-full sm:w-auto"
+            >
+              Lanjut ke Pembayaran
+            </Button>
+          </div>
         </div>
-      </div>
+      )}
 
-      {/* Kanan: Pembayaran & Ringkasan Total */}
-      <div className="lg:col-span-5">
-        <div className="rounded-box border border-base-300 bg-base-100 p-5 space-y-5 lg:sticky lg:top-20">
-          <h2 className="text-base font-bold text-base-content">
-            3. Pembayaran
-          </h2>
+      {/* LANGKAH 3: PEMBAYARAN */}
+      {step === 3 && (
+        <div className="space-y-4">
+          <div className="rounded-box border border-base-300 bg-base-200/50 p-4 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-base-content/70">
+                Ringkasan Belanja ({enrichedCart.length} jenis barang)
+              </span>
+              <button
+                type="button"
+                onClick={() => setStep(2)}
+                disabled={createSaleMutation.isPending}
+                className="text-xs font-semibold text-primary hover:underline"
+              >
+                Ubah Keranjang
+              </button>
+            </div>
 
-          <div className="rounded-box bg-base-200 p-4 flex items-center justify-between gap-3">
-            <span className="text-sm font-medium text-base-content/75">
-              Total Harga
-            </span>
-            <span className="text-2xl font-bold tracking-tight tabular-nums text-base-content">
-              {formatRupiah(grandTotal)}
-            </span>
+            <ul className="space-y-1 text-xs text-base-content/80">
+              {enrichedCart.map((item) => (
+                <li
+                  key={item.productId}
+                  className="flex items-center justify-between gap-2"
+                >
+                  <span className="truncate">
+                    {item.product.label} ({formatQuantity(item.quantity)}{' '}
+                    {item.product.type})
+                  </span>
+                  <span className="shrink-0 font-medium tabular-nums">
+                    {formatRupiah(item.subtotal)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+
+            <div className="flex items-center justify-between border-t border-base-300 pt-2.5">
+              <span className="text-sm font-semibold text-base-content">
+                Total Harga
+              </span>
+              <span className="text-2xl font-bold tracking-tight tabular-nums text-base-content">
+                {formatRupiah(grandTotal)}
+              </span>
+            </div>
           </div>
 
           <div className="space-y-2">
@@ -935,22 +1183,36 @@ export function CashierPanel({ sectionRef }: CashierPanelProps) {
             </div>
           )}
 
-          <Button
-            type="button"
-            variant="primary"
-            size="lg"
-            fullWidth
-            onClick={() => void handleSaveSale()}
-            loading={createSaleMutation.isPending}
-            disabled={enrichedCart.length === 0 || createSaleMutation.isPending}
-            leftIcon={<CheckCircle2 className="size-5" aria-hidden="true" />}
-          >
-            {paymentStatus === 'utang'
-              ? 'Simpan sebagai Utang'
-              : 'Simpan Transaksi Lunas'}
-          </Button>
+          <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-between">
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => setStep(2)}
+              disabled={createSaleMutation.isPending}
+              leftIcon={<ArrowLeft className="size-4" aria-hidden="true" />}
+              className="w-full sm:w-auto"
+            >
+              Kembali
+            </Button>
+            <Button
+              type="button"
+              variant="primary"
+              size="md"
+              onClick={() => void handleSaveSale()}
+              loading={createSaleMutation.isPending}
+              disabled={
+                enrichedCart.length === 0 || createSaleMutation.isPending
+              }
+              leftIcon={<CheckCircle2 className="size-4" aria-hidden="true" />}
+              className="w-full sm:w-auto"
+            >
+              {paymentStatus === 'utang'
+                ? 'Simpan sebagai Utang'
+                : 'Simpan Transaksi Lunas'}
+            </Button>
+          </div>
         </div>
-      </div>
+      )}
 
       <CustomerFormModal
         open={customerModalOpen}
@@ -958,5 +1220,19 @@ export function CashierPanel({ sectionRef }: CashierPanelProps) {
         onSuccess={handleCustomerCreated}
       />
     </div>
+  )
+}
+
+export function SaleFormModal({ open, onClose }: SaleFormModalProps) {
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title="Transaksi Baru"
+      description="Ikuti langkah berikut untuk memilih barang, memeriksa keranjang, dan menyimpan pembayaran."
+      size="lg"
+    >
+      {open ? <SaleFormContent onClose={onClose} /> : null}
+    </Modal>
   )
 }

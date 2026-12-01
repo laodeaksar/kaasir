@@ -1,6 +1,6 @@
 import * as v from 'valibot'
 import { hasAtMostOneDecimal } from '@/lib/products'
-import { kembaliSearchSchema } from './search'
+import { aksiSearchSchema, kembaliSearchSchema } from './search'
 
 export const PAYMENT_STATUSES = ['lunas', 'utang'] as const
 export type PaymentStatus = (typeof PAYMENT_STATUSES)[number]
@@ -26,6 +26,7 @@ export const salesListSearchSchema = v.object({
 
 export const salesRouteSearchSchema = v.object({
   halaman: pageOnlySchema,
+  aksi: aksiSearchSchema,
   kembali: kembaliSearchSchema,
 })
 export type SalesRouteSearch = v.InferOutput<typeof salesRouteSearchSchema>
