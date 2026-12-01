@@ -56,6 +56,7 @@ src/
     debts.ts              # utang dan pembayaran utang
     users.ts              # akun kasir (hanya admin)
     settings.ts           # pengaturan aplikasi (hanya admin yang mengubah)
+    stock-alerts.ts       # ringkasan dan daftar stok hampir habis
   components/
     atoms/                # tombol, ikon, badge, input dasar, skeleton
     molecules/            # label + field, page-header, header-button, empty-state
@@ -86,14 +87,14 @@ Tabel akun dan sesi dikelola oleh Better Auth, termasuk username, password (disi
 
 | Tabel | Isi utama |
 |---|---|
-| product_names (nama barang) | nama (unik), satuan dasar (pcs, butir, atau kg), stok saat ini dalam satuan dasar (tidak boleh negatif). |
+| product_names (nama barang) | nama (unik), satuan dasar (pcs, butir, atau kg), stok saat ini dalam satuan dasar (tidak boleh negatif), batas stok hampir habis (opsional, kosong berarti memakai batas umum). |
 | products (barang) | product_name, jenis (pcs, butir, kg, dus, rak, karung), isi (konversi ke satuan dasar: 1 untuk pcs, butir, kg; bilangan bulat untuk dus dan rak; 50, 25, 10, atau 5 untuk karung), harga jual. Kombinasi product_name, jenis, dan isi unik. Harga beli tidak dicatat. |
 | stock_entries (barang masuk) | product, jumlah (dalam jenis), isi saat itu, jumlah dasar, tanggal, dicatat oleh |
 | customers (pembeli) | nama, nomor telepon (opsional) |
 | sales (transaksi) | tanggal, total, status bayar (lunas/utang), customer (wajib jika utang), dicatat oleh |
 | sale_items (isi transaksi) | sale, product, jumlah (dalam jenis), isi saat itu, jumlah dasar, harga saat transaksi |
 | debt_payments (pembayaran utang) | customer, jumlah dibayar, tanggal, dicatat oleh |
-| settings (pengaturan) | nama aplikasi (nilai awal: Kasiar), batas jumlah akun kasir (nilai awal: 1). Hanya satu baris. |
+| settings (pengaturan) | nama aplikasi (nilai awal: Kasiar), batas jumlah akun kasir (nilai awal: 1), batas stok hampir habis umum per satuan dasar (pcs, butir, kg; nilai awal belum ditentukan). Hanya satu baris. |
 
 Keputusan yang disarankan:
 - Simpan uang sebagai **bilangan bulat dalam rupiah**, bukan angka desimal, agar tidak ada selisih pembulatan.
@@ -101,7 +102,7 @@ Keputusan yang disarankan:
 - Stok disimpan **per nama barang** (`product_names`) dalam satuan dasar, bukan per barang. Jumlah dasar = jumlah × isi. Contoh: 3 dus isi 12 = 36 pcs, 3 karung 50 kg = 150 kg.
 - `isi` dan jumlah dasar disalin ke `stock_entries` dan `sale_items` saat dicatat, supaya riwayat tidak berubah jika barang diubah.
 - Satuan dasar diturunkan dari jenis: pcs dan dus menjadi pcs, butir dan rak menjadi butir, kg dan karung menjadi kg.
-- Stok dan jumlah boleh memakai 1 angka di belakang koma (kelipatan `0,1`, disimpan sebagai `numeric(12, 1)`) **khusus untuk jenis `kg`** (dan stok satuan dasar `kg`). Jenis lain (`pcs`, `butir`, `dus`, `rak`, `karung`) tetap bilangan bulat.
+- [Apakah stok dan jumlah boleh desimal (misalnya kg eceran): belum ditentukan. Agent wajib bertanya.]
 - Sisa utang **dihitung** dari total transaksi berstatus utang dikurangi total `debt_payments`, bukan disimpan sebagai angka terpisah.
 
 ## 6. Aturan Bisnis di Sisi Server
@@ -117,7 +118,8 @@ Aturan berikut harus ditegakkan di Hono API (bukan hanya di form):
 - Hanya admin yang boleh membuat, mengubah, dan menonaktifkan akun kasir.
 - Akun nonaktif ditolak saat login (sesi yang sedang aktif juga dicabut). Akun tidak dihapus agar riwayat transaksi tetap utuh.
 - Batas jumlah kasir hanya menghitung akun kasir **aktif**. Pembuatan akun kasir baru dan pengaktifan kembali akun nonaktif ditolak jika batas sudah tercapai. [Perilaku saat batas diturunkan di bawah jumlah akun aktif yang ada: belum ditentukan. Agent wajib bertanya kepada Project Owner saat mengerjakan bagian ini]
-- Hanya admin yang boleh mengubah pengaturan (nama aplikasi dan batas jumlah kasir).
+- Hanya admin yang boleh mengubah pengaturan (nama aplikasi, batas jumlah kasir, dan batas stok hampir habis umum).
+- Status stok dihitung **di server** dari stok saat ini dan tidak disimpan: **Habis** jika stok nol, **Hampir habis** jika stok lebih dari nol dan tidak lebih dari batas (batas nama barang jika diisi, jika tidak batas umum untuk satuan dasarnya). Endpoint ringkasan (jumlah dan daftar singkat) dan filter stok pada daftar barang memakai perhitungan yang sama, dan dapat diakses admin dan kasir.
 - Password baru atau yang diubah (akun kasir dan seed) ditolak jika tingkatnya Lemah. Pemeriksaan diulang di server.
 - Pembayaran utang tidak boleh melebihi sisa utang.
 - Transaksi berstatus utang wajib punya pembeli.
@@ -284,7 +286,7 @@ Satu komponen `DataTable` (organism) dipakai oleh **semua halaman daftar**. Diba
 | Halaman | Parameter |
 |---|---|
 | Akun Kasir | `q`, `halaman`, `status` (aktif, nonaktif, semua) |
-| Barang | `q`, `halaman` |
+| Barang | `q`, `halaman`, `stok` (semua, atau menipis) |
 | Riwayat Barang Masuk | `q` (nama barang), `halaman` |
 | Riwayat Transaksi | `halaman` |
 | Utang | `q` (nama pembeli), `halaman`, `status` (belum lunas sebagai bawaan, atau semua), `pembeli` (pembeli yang sedang dibuka) |
@@ -304,6 +306,7 @@ Satu form untuk tambah dan edit, ditampilkan di dalam `Modal`. Aturan bisnisnya 
 | Jumlah dus atau jumlah rak (stok awal) | Angka bulat nol atau lebih | Muncul hanya di mode tambah, di bawah isi per dus atau isi per rak. Di bawahnya tampil hasil konversi langsung (jumlah × isi dalam satuan dasar, misalnya "3 dus × 12 = 36 pcs"). |
 | Multi input ukuran karung | Daftar baris | Muncul hanya jika jenis karung (mode tambah). Satu baris tetap untuk tiap ukuran (50, 25, 10, 5 kg). Tiap baris berisi harga jual per karung dan jumlah karung (stok awal). Baris yang tidak diisi diabaikan. Satuan dasar: kg. |
 | Harga jual | Rupiah | Harga untuk satu satuan jenis itu (misalnya harga per dus). Untuk karung, harga jual ada di tiap baris ukuran. |
+| Batas stok hampir habis | Angka nol atau lebih (opsional) | Berlaku untuk semua jenis dalam nama barang itu, dalam satuan dasar. Kosong berarti memakai batas umum. Lihat 8.6. |
 
 **Perilaku tambahan:**
 - Saat jenis berganti, isian isi atau ukuran yang tidak relevan disembunyikan dan nilainya dikosongkan.
@@ -316,8 +319,23 @@ Satu form untuk tambah dan edit, ditampilkan di dalam `Modal`. Aturan bisnisnya 
 - Label barang di seluruh aplikasi memakai format: nama, jenis, lalu isi atau ukuran (misalnya "Mie Instan dus isi 12 pcs", "Beras karung 25 kg", "Telur butir").
 - Daftar barang menampilkan tiap barang (label dan harga jual) beserta stok nama barang itu dalam satuan dasar.
 - Form barang masuk dan kasir menampilkan hasil konversi sebelum disimpan (misalnya "3 dus × 12 = 36 pcs").
-- **Aturan ubah & hapus:** setelah barang memiliki riwayat (barang masuk atau transaksi), jenis dan isi tidak boleh diubah (hanya harga jual yang boleh diubah), dan penghapusan ditolak dengan saran menonaktifkan barang (`is_active = false`). Nama barang boleh diubah lewat daftar nama barang, tetapi tidak boleh dihapus jika masih dipakai barang.
-- **Stok awal jenis satuan dasar (`pcs`, `butir`, `kg`):** memiliki kolom jumlah stok awal yang sama (nol atau lebih; `kg` boleh 1 angka desimal). Jika lebih dari nol, tercatat otomatis sebagai barang masuk bertanggal hari ini.
+- [Belum ditentukan: apakah nama, jenis, dan isi boleh diubah setelah barang punya riwayat. Agent wajib bertanya.]
+
+### 8.6 Peringatan Stok Hampir Habis
+
+Aturan lengkap ada di PRD bagian 4.1 (H). Satu sumber perhitungan di server dipakai oleh semua tempat tampil, untuk admin dan kasir. Status tidak disimpan, selalu dihitung dari stok saat ini.
+
+| Tempat | Komponen | Perilaku |
+|---|---|---|
+| Navbar dan sidebar | Badge angka (daisyUI) | Jumlah nama barang berstatus Hampir habis atau Habis. Disembunyikan jika nol. Menekannya membuka daftar barang dengan filter `stok` aktif. |
+| Daftar barang | Badge status dan filter | Badge **Hampir habis** (warna warning) dan **Habis** (warna error) di tiap barang. Filter lewat parameter URL `stok` (semua, atau menipis yang mencakup Hampir habis dan Habis). |
+| Setelah login | `Confirm` ikon peringatan | Muncul sekali per login (dicatat per sesi login agar tidak berulang saat pindah halaman atau menyegarkan). Berisi jumlah dan daftar singkat barang beserta stok dalam satuan dasar (usulan 5 barang dengan stok paling sedikit), tombol lihat daftar barang, dan tombol tutup. Tidak muncul jika tidak ada barang berstatus. |
+
+**Pengaturan batas:**
+- **Batas umum:** tiga isian di halaman Pengaturan (pcs, butir, kg), hanya admin. [Nilai awal belum ditentukan]
+- **Batas per nama barang:** isian opsional di form barang (angka nol atau lebih, satuan dasar ditampilkan). Petunjuk di bawah isian: kosong berarti memakai batas umum. Berlaku untuk semua jenis dalam nama barang itu, dan dipakai baik di mode tambah maupun ubah.
+
+**Data:** ringkasan (jumlah dan daftar singkat) diambil lewat query di folder `queries` (React Query) dan dimuat ulang setelah mutation yang mengubah stok atau batas (barang masuk, transaksi, ubah barang, ubah pengaturan). Peringatan hanya informasi dan tidak memblokir penjualan atau barang masuk.
 
 ## 9. Konfigurasi dan Lingkungan
 
@@ -335,10 +353,11 @@ Nama variabel pasti mengikuti dokumentasi Drizzle dan Better Auth. Rahasia tidak
 
 ## 11. Di Luar Cakupan MVP
 
-Cetak struk, pengingat WhatsApp, peringatan stok menipis, laporan dan grafik (TanStack Charts), hak akses lebih rinci selain admin dan kasir, barcode, data pemasok. Lihat PRD bagian 4.2.
+Cetak struk, pengingat WhatsApp, laporan dan grafik (TanStack Charts), hak akses lebih rinci selain admin dan kasir, barcode, data pemasok. Lihat PRD bagian 4.2.
 
 ## 12. Pertanyaan Terbuka
 
 - [ ] Perilaku saat batas jumlah kasir diturunkan di bawah jumlah akun aktif yang ada
-- [x] Stok awal barang baru untuk jenis pcs, butir, dan kg, hapus barang yang punya riwayat, ubah jenis atau isi setelah ada riwayat, ubah atau hapus nama barang, dan jumlah desimal (kg eceran) — sudah diputuskan Project Owner.
-- [x] Kecocokan seluruh pustaka dengan Redact (diuji saat setup)
+- [ ] Stok awal barang baru untuk jenis pcs, butir, dan kg, hapus barang yang punya riwayat, ubah jenis atau isi setelah ada riwayat, ubah atau hapus nama barang, dan jumlah desimal (kg eceran)
+- [ ] Nilai awal batas stok hampir habis umum (pcs, butir, kg) dan jumlah barang yang tampil di modal login
+- [ ] Kecocokan seluruh pustaka dengan Redact (diuji saat setup)

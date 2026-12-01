@@ -68,7 +68,7 @@ export function DataTableSearch({
   return (
     <label
       className={cn(
-        'input input-bordered flex min-h-11 w-full sm:max-w-xs items-center gap-2 bg-base-100 pr-2',
+        'input input-bordered input-sm flex min-h-8 w-full sm:max-w-xs items-center gap-2 bg-base-100 pr-2',
         className,
       )}
     >

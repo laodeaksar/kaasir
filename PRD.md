@@ -25,7 +25,7 @@ Aplikasi web sederhana untuk toko sembako yang membantu mencatat **barang masuk*
 ### 3.1 Masuk ke Aplikasi
 1. Kasir membuka aplikasi lewat browser.
 2. Pengguna masuk (login) dengan **username dan password** akun masing-masing. Akun tidak bisa didaftarkan sendiri, hanya dibuat oleh admin.
-3. Kasir diarahkan ke halaman utama berisi tiga menu: **Barang Masuk**, **Kasir**, **Utang**. Admin melihat dua menu tambahan: **Akun Kasir** dan **Pengaturan**.
+3. Kasir diarahkan ke halaman utama berisi tiga menu: **Barang Masuk**, **Kasir**, **Utang**. Admin melihat dua menu tambahan: **Akun Kasir** dan **Pengaturan**. Jika ada barang yang stoknya hampir habis, tampil modal peringatan (lihat 4.1 H).
 
 ### 3.2 Mencatat Barang Masuk
 1. Kasir memilih menu **Barang Masuk**.
@@ -62,7 +62,8 @@ Akun admin pertama dibuat lewat *seed*. Kasir **tidak bisa** mengganti password 
 1. Admin memilih menu **Pengaturan**.
 2. Admin mengubah **nama aplikasi** (nilai awal: Kasiar).
 3. Admin mengubah **batas jumlah akun kasir** (nilai awal: 1).
-4. Admin menekan **Simpan**. Perubahan langsung berlaku.
+4. Admin mengubah **batas stok hampir habis umum** untuk pcs, butir, dan kg.
+5. Admin menekan **Simpan**. Perubahan langsung berlaku.
 
 ## 4. Fitur
 
@@ -95,11 +96,9 @@ AI Builder diminta mengerjakan **hanya** fitur di bagian ini terlebih dahulu.
   - Jika jenis **dus** atau **rak** dipilih, muncul dua kolom isian: **isi per dus** atau **isi per rak** (jumlah pcs atau butir dalam satu dus atau rak), dan **jumlah dus** atau **jumlah rak** sebagai stok awal. Hasil konversi langsung ditampilkan di bawah isian (misalnya 3 dus × 12 = 36 pcs).
   - Jika jenis **karung** dipilih, muncul **multi input** (beberapa baris isian): satu baris untuk tiap ukuran (50 kg, 25 kg, 10 kg, 5 kg), masing-masing berisi **harga jual** per karung dan **jumlah karung** sebagai stok awal. Baris yang tidak dipakai dikosongkan. Satu kali simpan membuat satu barang untuk tiap baris yang diisi.
   - **Harga jual** untuk satu satuan jenis itu (untuk karung, harga jual diisi di tiap baris ukuran).
-- **Stok awal** tersedia untuk semua jenis barang (termasuk **pcs**, **butir**, dan **kg**, selain **dus**, **rak**, dan **karung**), bernilai nol atau lebih. Jika lebih dari nol, stok awal dikonversi ke satuan dasar dan dicatat otomatis sebagai catatan barang masuk bertanggal hari ini dalam satu transaksi yang sama dengan pembuatan barang.
-- **Mode ubah:** satu form hanya mengubah satu barang (satu ukuran karung), jadi multi input dan kolom jumlah stok awal hanya muncul saat tambah. Setelah barang memiliki riwayat (barang masuk atau transaksi), jenis dan isi tidak boleh diubah — hanya harga jual yang boleh diubah.
-- **Hapus & nonaktifkan barang:** barang yang belum punya riwayat boleh dihapus. Barang yang sudah punya riwayat ditolak untuk dihapus agar riwayat tetap utuh, dan disarankan untuk **dinonaktifkan** (bisa diaktifkan kembali kapan saja). Barang nonaktif tidak muncul di pilihan kasir dan barang masuk.
-- **Kelola nama barang:** nama barang boleh diubah (otomatis memperbarui tampilan semua barang di bawahnya). Nama barang yang masih dipakai oleh barang tidak boleh dihapus.
-- **Angka desimal:** jumlah dan stok boleh memakai 1 angka di belakang koma (kelipatan 0,1, misalnya 0,5 kg atau 1,5 kg) **khusus untuk jenis kg** (dan stok satuan dasar kg). Semua jenis lain (`pcs`, `butir`, `dus`, `rak`, `karung`) wajib bilangan bulat.
+- **Stok awal** untuk jenis **karung** diisi lewat kolom jumlah di tiap baris ukuran, dan untuk jenis **dus** dan **rak** lewat kolom jumlah dus atau jumlah rak. Stok awal dikonversi ke satuan dasar dan dicatat sebagai catatan barang masuk bertanggal hari ini.
+- **Mode ubah:** satu form hanya mengubah satu barang (satu ukuran karung), jadi multi input dan kolom jumlah stok awal hanya muncul saat tambah.
+- [Belum ditentukan: cara mengisi stok awal barang baru untuk jenis pcs, butir, dan kg, apa yang terjadi jika barang yang sudah punya riwayat dihapus, apakah jenis dan isi boleh diubah setelah barang punya riwayat, apakah nama barang boleh diubah atau dihapus dari daftar nama, dan apakah jumlah boleh desimal (misalnya kg eceran). AI Builder wajib bertanya kepada Project Owner sebelum mengerjakan bagian ini]
 
 **C. Catat Barang Masuk**
 - Form untuk mencatat barang masuk: barang (nama dan jenis), jumlah dalam jenis itu, tanggal.
@@ -129,13 +128,25 @@ AI Builder diminta mengerjakan **hanya** fitur di bagian ini terlebih dahulu.
 **G. Pengaturan (khusus admin)**
 - Mengubah nama aplikasi (nilai awal: Kasiar).
 - Mengubah batas jumlah akun kasir (nilai awal: 1).
+- Mengubah **batas stok hampir habis umum** (satu nilai untuk tiap satuan dasar: pcs, butir, kg).
 - Kasir tidak memiliki menu ini.
+
+**H. Peringatan Stok Hampir Habis**
+- Aplikasi otomatis menandai nama barang yang stoknya sudah rendah. Status dihitung dari stok saat ini (dalam satuan dasar), tanpa pencatatan manual.
+- Dua status: **Hampir habis** (stok lebih dari nol dan tidak lebih dari batas) dan **Habis** (stok nol).
+- **Batas umum** diatur admin di menu Pengaturan, satu nilai untuk tiap satuan dasar (pcs, butir, kg). [Nilai awal belum ditentukan]
+- **Batas per nama barang** (opsional) diisi di form barang. Jika kosong, memakai batas umum. Berlaku untuk semua jenis dalam nama barang itu.
+- Peringatan tampil di tiga tempat, untuk **admin dan kasir**:
+  - **Lencana angka** di navbar dan sidebar: jumlah nama barang berstatus Hampir habis atau Habis. Tidak tampil jika nol. Menekannya membuka daftar barang yang sudah difilter.
+  - **Penanda dan filter di daftar barang**: badge Hampir habis atau Habis di tiap barang, dan filter stok (semua, atau hampir habis dan habis).
+  - **Modal peringatan saat login**: setelah login, jika ada barang berstatus Hampir habis atau Habis, tampil modal konfirmasi (ikon peringatan) berisi jumlahnya dan daftar singkat barang beserta stoknya (usulan 5 barang dengan stok paling sedikit, belum dikonfirmasi), dengan tombol untuk membuka daftar barang dan tombol tutup. Muncul sekali per login.
+- Peringatan ini hanya informasi: tidak memblokir penjualan maupun barang masuk.
+- [Belum ditentukan: nilai awal batas umum untuk pcs, butir, dan kg. AI Builder wajib bertanya kepada Project Owner sebelum mengerjakan bagian ini]
 
 ### 4.2 Fitur Masa Depan (JANGAN Dikerjakan Sekarang)
 
 - Cetak atau kirim struk penjualan.
 - Pengingat penagihan utang lewat WhatsApp.
-- Peringatan otomatis saat stok hampir habis.
 - Laporan harian atau bulanan (penjualan, laba, stok), termasuk grafik.
 - Pengaturan hak akses yang lebih rinci selain pembagian admin dan kasir.
 - Pindai barcode.
@@ -147,7 +158,7 @@ AI Builder diminta mengerjakan **hanya** fitur di bagian ini terlebih dahulu.
 **Penyimpanan data (database)**
 
 Aplikasi menyimpan data dalam beberapa tabel (tabel adalah lembar data seperti Excel):
-- **Nama Barang**: nama (tidak boleh kembar), satuan dasar (pcs, butir, atau kg), dan stok saat ini dalam satuan dasar.
+- **Nama Barang**: nama (tidak boleh kembar), satuan dasar (pcs, butir, atau kg), stok saat ini dalam satuan dasar, dan batas stok hampir habis (opsional).
 - **Barang**: nama barang, jenis, isi (konversi ke satuan dasar), dan harga jual.
 - **Barang Masuk**: barang yang masuk, jumlah (dalam jenis barang), isi saat itu, jumlah dalam satuan dasar, tanggal, dicatat oleh siapa.
 - **Transaksi**: tanggal, total harga, status bayar (Lunas atau Utang), pembeli (jika utang), dicatat oleh siapa.
@@ -155,7 +166,7 @@ Aplikasi menyimpan data dalam beberapa tabel (tabel adalah lembar data seperti E
 - **Pembeli**: nama dan nomor telepon (opsional).
 - **Pembayaran Utang**: pembeli, jumlah dibayar, tanggal.
 - **Pengguna**: username, password (disimpan secara aman, tidak dalam bentuk teks biasa), peran (admin atau kasir), dan status (aktif atau nonaktif).
-- **Pengaturan**: nama aplikasi dan batas jumlah akun kasir. Nilai awal (Kasiar dan 1) diisi saat *seed*.
+- **Pengaturan**: nama aplikasi dan batas jumlah akun kasir. Nilai awal (Kasiar dan 1) diisi saat *seed*. Pengaturan juga menyimpan batas stok hampir habis umum untuk pcs, butir, dan kg (nilai awal belum ditentukan).
 
 **Aturan perhitungan**
 - Saat **Barang Masuk** disimpan: stok nama barang yang dipilih **bertambah** sebesar jumlah × isi (dalam satuan dasar).
@@ -163,6 +174,7 @@ Aplikasi menyimpan data dalam beberapa tabel (tabel adalah lembar data seperti E
 - Total transaksi = jumlah dari (harga barang × jumlah) untuk semua barang di transaksi.
 - Sisa utang pembeli = total transaksi berstatus Utang dikurangi total pembayaran utang pembeli tersebut.
 - Jika sisa utang mencapai nol, tampilkan status **Lunas**.
+- Status stok per nama barang: **Habis** jika stok nol. **Hampir habis** jika stok lebih dari nol dan tidak lebih dari batas (batas nama barang jika diisi, jika tidak batas umum untuk satuan dasarnya).
 
 **Aturan validasi (pengecekan input)**
 - Jumlah barang tidak boleh nol atau negatif.
@@ -171,6 +183,7 @@ Aplikasi menyimpan data dalam beberapa tabel (tabel adalah lembar data seperti E
 - Pada multi input karung, minimal satu baris harus diisi, jumlah karung berupa bilangan bulat nol atau lebih, dan baris yang diisi pada form tambah barang wajib punya harga jual.
 - Jika jumlah yang dijual melebihi stok yang tersedia (termasuk saat stok nol), tampilkan **peringatan** dalam bentuk modal konfirmasi kepada kasir (berisi nama barang dan stok yang tersedia dalam satuan dasar), dan **blokir** penjualannya (tidak boleh dilanjutkan).
 - Hanya admin yang boleh membuat, mengubah, dan menonaktifkan akun kasir.
+- Batas stok hampir habis berupa angka nol atau lebih. Hanya admin yang boleh mengubah batas umum.
 - Akun yang nonaktif tidak bisa login.
 - Akun kasir baru tidak bisa dibuat, dan akun nonaktif tidak bisa diaktifkan kembali, jika jumlah kasir aktif sudah mencapai batas.
 - Username tidak boleh kembar.
@@ -251,14 +264,15 @@ Tech-stack ini ditetapkan oleh Project Owner dan **menggantikan** rekomendasi aw
 ## 7. Hal yang Masih Perlu Dilengkapi
 
 - [ ] Apa yang terjadi jika batas jumlah kasir diturunkan di bawah jumlah akun aktif yang ada
-- [x] Cara mengisi stok awal barang baru untuk jenis pcs, butir, dan kg
-- [x] Apa yang terjadi jika barang yang sudah punya riwayat dihapus
-- [x] Apakah nama, jenis, dan isi boleh diubah setelah barang punya riwayat, dan apakah nama barang boleh diubah atau dihapus dari daftar nama
-- [x] Apakah jumlah boleh desimal (misalnya kg eceran)
+- [ ] Cara mengisi stok awal barang baru untuk jenis pcs, butir, dan kg
+- [ ] Apa yang terjadi jika barang yang sudah punya riwayat dihapus
+- [ ] Apakah nama, jenis, dan isi boleh diubah setelah barang punya riwayat, dan apakah nama barang boleh diubah atau dihapus dari daftar nama
+- [ ] Apakah jumlah boleh desimal (misalnya kg eceran)
+- [ ] Nilai awal batas stok hampir habis umum (pcs, butir, kg) dan jumlah barang yang tampil di modal login
 
 ## 8. Catatan untuk AI Coding Builder
 
-- Kerjakan **hanya fitur MVP** di bagian 4.1, urut dari Login, Akun Kasir dan Pengaturan, Data Barang, Barang Masuk, Kasir, lalu Utang.
+- Kerjakan **hanya fitur MVP** di bagian 4.1, urut dari Login, Akun Kasir dan Pengaturan, Data Barang, Barang Masuk, Kasir, lalu Utang. Peringatan stok hampir habis (4.1 H) dikerjakan setelah Utang.
 - Ikuti aturan perhitungan dan validasi di bagian 5.
 - Gunakan hanya tech-stack dan layanan gratis di bagian 6.
 - Jangan mengarang data atau aturan pada bagian bertanda `[...]`. Tanyakan kepada Project Owner terlebih dahulu.
