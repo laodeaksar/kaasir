@@ -7,12 +7,14 @@ import {
 } from '@tanstack/react-query'
 import { apiClient } from '@/lib/api-client'
 import type { BaseUnit, ProductType } from '@/lib/products'
+import type { StockAlertStatus } from '@/lib/stock-alerts'
 import type {
   CreateProductInput,
   ProductNameFormOutput,
   ProductsListSearch,
   UpdateProductInput,
 } from '@/validators/products'
+import { stockAlertsKeys } from './stock-alerts'
 import { stockEntriesKeys } from './stock-entries'
 
 export const productsKeys = {
@@ -46,6 +48,9 @@ export interface ProductItem {
   baseUnit: BaseUnit
   sellPrice: number
   stock: number
+  lowStockThreshold: number | null
+  effectiveLowStockThreshold: number
+  stockStatus: StockAlertStatus
   isActive: boolean
   hasHistory: boolean
   createdAt: string
@@ -64,6 +69,7 @@ export interface ProductNameItem {
   name: string
   baseUnit: BaseUnit
   stock: number
+  lowStockThreshold: number | null
   productCount: number
   existingKarungSizes: Array<number>
   karungProducts: Array<ProductNameKarungVariant>
@@ -115,6 +121,7 @@ export const productsListQueryOptions = (params: ProductsListSearch) =>
       apiClient.get<ProductsListResponse>('/api/products', {
         q: params.q || undefined,
         halaman: params.halaman,
+        stok: params.stok !== 'semua' ? params.stok : undefined,
       }),
     placeholderData: keepPreviousData,
   })
@@ -163,6 +170,7 @@ export function useCreateProductMutation() {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: productsKeys.all }),
         queryClient.invalidateQueries({ queryKey: stockEntriesKeys.all }),
+        queryClient.invalidateQueries({ queryKey: stockAlertsKeys.all }),
       ])
     },
   })
@@ -180,7 +188,10 @@ export function useUpdateProductMutation() {
       payload: UpdateProductInput
     }) => apiClient.patch<UpdateProductResponse>(`/api/products/${id}`, payload),
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: productsKeys.all })
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: productsKeys.all }),
+        queryClient.invalidateQueries({ queryKey: stockAlertsKeys.all }),
+      ])
     },
   })
 }
@@ -195,7 +206,10 @@ export function useToggleProductStatusMutation() {
         { isActive },
       ),
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: productsKeys.all })
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: productsKeys.all }),
+        queryClient.invalidateQueries({ queryKey: stockAlertsKeys.all }),
+      ])
     },
   })
 }
@@ -207,7 +221,10 @@ export function useDeleteProductMutation() {
     mutationFn: (id: string) =>
       apiClient.delete<DeleteProductResponse>(`/api/products/${id}`),
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: productsKeys.all })
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: productsKeys.all }),
+        queryClient.invalidateQueries({ queryKey: stockAlertsKeys.all }),
+      ])
     },
   })
 }
@@ -230,6 +247,7 @@ export function useRenameProductNameMutation() {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: productsKeys.all }),
         queryClient.invalidateQueries({ queryKey: stockEntriesKeys.all }),
+        queryClient.invalidateQueries({ queryKey: stockAlertsKeys.all }),
       ])
     },
   })
@@ -244,7 +262,10 @@ export function useDeleteProductNameMutation() {
         `/api/products/names/${id}`,
       ),
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: productsKeys.all })
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: productsKeys.all }),
+        queryClient.invalidateQueries({ queryKey: stockAlertsKeys.all }),
+      ])
     },
   })
 }

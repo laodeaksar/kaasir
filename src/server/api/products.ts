@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, ne, or, sql } from 'drizzle-orm'
+import { and, asc, count, desc, eq, inArray, ne, or, sql } from 'drizzle-orm'
 import { Hono } from 'hono'
 import * as v from 'valibot'
 import {
@@ -13,6 +13,10 @@ import {
   toNumericString,
   toTenths,
 } from '@/lib/products'
+import {
+  calculateStockAlertStatus,
+  isValidThresholdForBaseUnit,
+} from '@/lib/stock-alerts'
 import { getTodayWita } from '@/lib/wita'
 import { getDb, isDatabaseConfigured } from '@/server/db'
 import * as schema from '@/server/db/schema'
@@ -26,6 +30,10 @@ import {
 import { DEFAULT_PAGE_SIZE } from '@/validators/search'
 import { getAuthSession, requireAuth } from './middleware'
 import type { ApiEnv } from './middleware'
+import {
+  evaluateAllProductNamesStock,
+  getGlobalLowStockThresholds,
+} from './stock-alerts-service'
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -68,7 +76,7 @@ export const productsApi = new Hono<ApiEnv>()
 // Bisa diakses oleh kasir maupun admin (wajib login)
 productsApi.use('*', requireAuth)
 
-// Daftar barang (server-side pagination 20 baris + pencarian nama atau jenis q)
+// Daftar barang (server-side pagination 20 baris + pencarian q + filter stok)
 productsApi.get('/', async (c) => {
   if (!isDatabaseConfigured()) {
     return c.json({ message: 'Database belum dikonfigurasi.' }, 503)
@@ -77,23 +85,66 @@ productsApi.get('/', async (c) => {
   const query = v.parse(productsListSearchSchema, {
     q: c.req.query('q'),
     halaman: c.req.query('halaman'),
+    stok: c.req.query('stok'),
   })
 
   const db = getDb()
+  const { globalThresholds, items: evaluatedNames } =
+    await evaluateAllProductNamesStock(db)
+
+  const conditions = []
+
   const searchPattern =
     query.q.length > 0 ? `%${escapeIlikePattern(query.q)}%` : null
-  const whereClause = searchPattern
-    ? or(
+  if (searchPattern) {
+    conditions.push(
+      or(
         sql`${schema.productNames.name} ILIKE ${searchPattern} ESCAPE '\\'`,
         sql`${schema.products.type}::text ILIKE ${searchPattern} ESCAPE '\\'`,
-      )
-    : undefined
+      ),
+    )
+  }
+
+  if (query.stok === 'menipis') {
+    const alertNameIds = evaluatedNames
+      .filter((item) => item.hasActiveProduct && item.status !== 'aman')
+      .map((item) => item.productNameId)
+
+    if (alertNameIds.length === 0) {
+      return c.json({
+        data: [],
+        total: 0,
+        page: query.halaman,
+        pageSize: DEFAULT_PAGE_SIZE,
+      })
+    }
+
+    conditions.push(eq(schema.products.isActive, true))
+    conditions.push(inArray(schema.products.productNameId, alertNameIds))
+  }
+
+  const whereClause = conditions.length > 0 ? and(...conditions) : undefined
   const offset = (query.halaman - 1) * DEFAULT_PAGE_SIZE
 
   const hasHistoryExpr = sql<boolean>`(
     EXISTS (SELECT 1 FROM stock_entries se WHERE se.product_id = ${schema.products.id})
     OR EXISTS (SELECT 1 FROM sale_items si WHERE si.product_id = ${schema.products.id})
   )`
+
+  const orderColumns =
+    query.stok === 'menipis'
+      ? [
+          asc(schema.productNames.stock),
+          asc(schema.productNames.name),
+          asc(schema.products.type),
+          desc(schema.products.contentSize),
+        ]
+      : [
+          desc(schema.products.isActive),
+          asc(schema.productNames.name),
+          asc(schema.products.type),
+          desc(schema.products.contentSize),
+        ]
 
   const [rows, totalRows] = await Promise.all([
     db
@@ -103,6 +154,7 @@ productsApi.get('/', async (c) => {
         productName: schema.productNames.name,
         baseUnit: schema.productNames.baseUnit,
         stock: schema.productNames.stock,
+        lowStockThreshold: schema.productNames.lowStockThreshold,
         type: schema.products.type,
         contentSize: schema.products.contentSize,
         sellPrice: schema.products.sellPrice,
@@ -117,12 +169,7 @@ productsApi.get('/', async (c) => {
         eq(schema.products.productNameId, schema.productNames.id),
       )
       .where(whereClause)
-      .orderBy(
-        desc(schema.products.isActive),
-        asc(schema.productNames.name),
-        asc(schema.products.type),
-        desc(schema.products.contentSize),
-      )
+      .orderBy(...orderColumns)
       .limit(DEFAULT_PAGE_SIZE)
       .offset(offset),
     db
@@ -138,25 +185,41 @@ productsApi.get('/', async (c) => {
   const total = Number(totalRows[0]?.total ?? 0)
 
   return c.json({
-    data: rows.map((row) => ({
-      id: row.id,
-      productNameId: row.productNameId,
-      productName: row.productName,
-      label: formatProductLabel({
+    data: rows.map((row) => {
+      const stockNum = Number(row.stock)
+      const customThreshold =
+        row.lowStockThreshold !== null ? Number(row.lowStockThreshold) : null
+      const { status: stockStatus, effectiveThreshold } =
+        calculateStockAlertStatus({
+          stock: stockNum,
+          baseUnit: row.baseUnit,
+          customThreshold,
+          globalThresholds,
+        })
+
+      return {
+        id: row.id,
+        productNameId: row.productNameId,
         productName: row.productName,
+        label: formatProductLabel({
+          productName: row.productName,
+          type: row.type,
+          contentSize: row.contentSize,
+        }),
         type: row.type,
         contentSize: row.contentSize,
-      }),
-      type: row.type,
-      contentSize: row.contentSize,
-      baseUnit: row.baseUnit,
-      sellPrice: row.sellPrice,
-      stock: Number(row.stock),
-      isActive: row.isActive,
-      hasHistory: Boolean(row.hasHistory),
-      createdAt: row.createdAt.toISOString(),
-      updatedAt: row.updatedAt.toISOString(),
-    })),
+        baseUnit: row.baseUnit,
+        sellPrice: row.sellPrice,
+        stock: stockNum,
+        lowStockThreshold: customThreshold,
+        effectiveLowStockThreshold: effectiveThreshold,
+        stockStatus,
+        isActive: row.isActive,
+        hasHistory: Boolean(row.hasHistory),
+        createdAt: row.createdAt.toISOString(),
+        updatedAt: row.updatedAt.toISOString(),
+      }
+    }),
     total,
     page: query.halaman,
     pageSize: DEFAULT_PAGE_SIZE,
@@ -228,6 +291,7 @@ productsApi.get('/names', async (c) => {
         name: schema.productNames.name,
         baseUnit: schema.productNames.baseUnit,
         stock: schema.productNames.stock,
+        lowStockThreshold: schema.productNames.lowStockThreshold,
         createdAt: schema.productNames.createdAt,
         updatedAt: schema.productNames.updatedAt,
       })
@@ -285,6 +349,8 @@ productsApi.get('/names', async (c) => {
         name: row.name,
         baseUnit: row.baseUnit,
         stock: Number(row.stock),
+        lowStockThreshold:
+          row.lowStockThreshold !== null ? Number(row.lowStockThreshold) : null,
         productCount: variants.length,
         existingKarungSizes: variants
           .filter((vItem) => vItem.type === 'karung')
@@ -506,6 +572,34 @@ productsApi.post('/', async (c) => {
   }
 
   const derivedBaseUnit = getBaseUnitForType(input.type)
+  const lowStockThresholdValue =
+    input.lowStockThreshold !== undefined ? input.lowStockThreshold : null
+  if (
+    lowStockThresholdValue !== null &&
+    !isValidThresholdForBaseUnit(derivedBaseUnit, lowStockThresholdValue)
+  ) {
+    return c.json(
+      {
+        message:
+          derivedBaseUnit === 'kg'
+            ? 'Batas stok hampir habis untuk kg harus 0 atau lebih (maksimal 1 angka di belakang koma).'
+            : `Batas stok hampir habis untuk ${derivedBaseUnit} harus bilangan bulat 0 atau lebih.`,
+        fieldErrors: {
+          lowStockThreshold: 'Format batas stok hampir habis tidak valid.',
+        },
+      },
+      400,
+    )
+  }
+  const hasExplicitThreshold =
+    typeof body === 'object' &&
+    body !== null &&
+    Object.prototype.hasOwnProperty.call(body, 'lowStockThreshold')
+  const normalizedThresholdSql =
+    lowStockThresholdValue !== null
+      ? toNumericString(lowStockThresholdValue)
+      : null
+
   const session = getAuthSession(c)
   const todayWita = getTodayWita()
   const db = getDb()
@@ -634,6 +728,16 @@ productsApi.post('/', async (c) => {
           }
         }
 
+        if (hasExplicitThreshold) {
+          await tx
+            .update(schema.productNames)
+            .set({
+              lowStockThreshold: normalizedThresholdSql,
+              updatedAt: new Date(),
+            })
+            .where(eq(schema.productNames.id, found.id))
+        }
+
         productNameRow = found
       } else {
         const [existingByName] = await tx
@@ -660,6 +764,15 @@ productsApi.post('/', async (c) => {
               },
             }
           }
+          if (hasExplicitThreshold) {
+            await tx
+              .update(schema.productNames)
+              .set({
+                lowStockThreshold: normalizedThresholdSql,
+                updatedAt: new Date(),
+              })
+              .where(eq(schema.productNames.id, existingByName.id))
+          }
           productNameRow = existingByName
         } else {
           const [createdName] = await tx
@@ -668,6 +781,7 @@ productsApi.post('/', async (c) => {
               name: input.newProductName,
               baseUnit: derivedBaseUnit,
               stock: '0.0',
+              lowStockThreshold: normalizedThresholdSql,
             })
             .returning({
               id: schema.productNames.id,
@@ -851,9 +965,34 @@ productsApi.patch('/:id', async (c) => {
     )
   }
 
-  const { type, contentSize, sellPrice } = parsed.output
+  const { type, contentSize, sellPrice, lowStockThreshold } = parsed.output
   const derivedBaseUnit = getBaseUnitForType(type)
+  const lowStockThresholdValue =
+    lowStockThreshold !== undefined ? lowStockThreshold : null
+  if (
+    lowStockThresholdValue !== null &&
+    !isValidThresholdForBaseUnit(derivedBaseUnit, lowStockThresholdValue)
+  ) {
+    return c.json(
+      {
+        message:
+          derivedBaseUnit === 'kg'
+            ? 'Batas stok hampir habis untuk kg harus 0 atau lebih (maksimal 1 angka di belakang koma).'
+            : `Batas stok hampir habis untuk ${derivedBaseUnit} harus bilangan bulat 0 atau lebih.`,
+        fieldErrors: {
+          lowStockThreshold: 'Format batas stok hampir habis tidak valid.',
+        },
+      },
+      400,
+    )
+  }
+  const hasExplicitThreshold =
+    typeof body === 'object' &&
+    body !== null &&
+    Object.prototype.hasOwnProperty.call(body, 'lowStockThreshold')
+
   const db = getDb()
+  const globalThresholds = await getGlobalLowStockThresholds(db)
 
   const result = await db.transaction(async (tx) => {
     const [existing] = await tx
@@ -867,6 +1006,7 @@ productsApi.patch('/:id', async (c) => {
         productName: schema.productNames.name,
         baseUnit: schema.productNames.baseUnit,
         stock: schema.productNames.stock,
+        lowStockThreshold: schema.productNames.lowStockThreshold,
       })
       .from(schema.products)
       .innerJoin(
@@ -907,12 +1047,18 @@ productsApi.patch('/:id', async (c) => {
         ok: false as const,
         status: 409 as const,
         message:
-          'Jenis dan isi barang tidak boleh diubah karena barang sudah memiliki riwayat. Anda hanya dapat mengubah harga jual.',
+          'Jenis dan isi barang tidak boleh diubah karena barang sudah memiliki riwayat. Anda hanya dapat mengubah harga jual atau batas stok hampir habis.',
         fieldErrors: {
           type: 'Tidak dapat mengubah jenis/isi barang yang sudah berriwayat.',
         },
       }
     }
+
+    const nameUpdateFields: {
+      baseUnit?: schema.BaseUnit
+      lowStockThreshold?: string | null
+      updatedAt?: Date
+    } = {}
 
     if (derivedBaseUnit !== existing.baseUnit) {
       const [siblingRows] = await tx
@@ -937,11 +1083,20 @@ productsApi.patch('/:id', async (c) => {
         }
       }
 
-      // Tidak punya saudara & stok masih 0 -> satuan dasar nama barang boleh disesuaikan
-      await tx
-        .update(schema.productNames)
-        .set({ baseUnit: derivedBaseUnit, updatedAt: new Date() })
-        .where(eq(schema.productNames.id, existing.productNameId))
+      nameUpdateFields.baseUnit = derivedBaseUnit
+    }
+
+    const finalCustomThreshold = hasExplicitThreshold
+      ? lowStockThresholdValue
+      : existing.lowStockThreshold !== null
+        ? Number(existing.lowStockThreshold)
+        : null
+
+    if (hasExplicitThreshold) {
+      nameUpdateFields.lowStockThreshold =
+        lowStockThresholdValue !== null
+          ? toNumericString(lowStockThresholdValue)
+          : null
     }
 
     const duplicate = await tx
@@ -973,6 +1128,19 @@ productsApi.patch('/:id', async (c) => {
       }
     }
 
+    if (
+      nameUpdateFields.baseUnit !== undefined ||
+      nameUpdateFields.lowStockThreshold !== undefined
+    ) {
+      await tx
+        .update(schema.productNames)
+        .set({
+          ...nameUpdateFields,
+          updatedAt: new Date(),
+        })
+        .where(eq(schema.productNames.id, existing.productNameId))
+    }
+
     const [updated] = await tx
       .update(schema.products)
       .set({
@@ -993,6 +1161,15 @@ productsApi.patch('/:id', async (c) => {
         updatedAt: schema.products.updatedAt,
       })
 
+    const stockNum = Number(existing.stock)
+    const { status: stockStatus, effectiveThreshold } =
+      calculateStockAlertStatus({
+        stock: stockNum,
+        baseUnit: derivedBaseUnit,
+        customThreshold: finalCustomThreshold,
+        globalThresholds,
+      })
+
     return {
       ok: true as const,
       data: {
@@ -1008,7 +1185,10 @@ productsApi.patch('/:id', async (c) => {
         contentSize: updated.contentSize,
         baseUnit: derivedBaseUnit,
         sellPrice: updated.sellPrice,
-        stock: Number(existing.stock),
+        stock: stockNum,
+        lowStockThreshold: finalCustomThreshold,
+        effectiveLowStockThreshold: effectiveThreshold,
+        stockStatus,
         isActive: updated.isActive,
         hasHistory,
         createdAt: updated.createdAt.toISOString(),

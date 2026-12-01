@@ -30,12 +30,14 @@ import {
   isKarungType,
 } from '@/lib/products'
 import type { ProductType } from '@/lib/products'
+import { DEFAULT_LOW_STOCK_THRESHOLDS } from '@/lib/stock-alerts'
 import {
   useCreateProductMutation,
   useProductNamesQuery,
   useUpdateProductMutation,
 } from '@/queries/products'
 import type { ProductItem, ProductNameItem } from '@/queries/products'
+import { useStockAlertsSummaryQuery } from '@/queries/stock-alerts'
 import {
   PRODUCT_TYPE_OPTIONS,
   createProductSchema,
@@ -87,11 +89,14 @@ function CreateProductFormContent({
   onSuccess,
 }: CreateProductFormContentProps) {
   const productNamesQuery = useProductNamesQuery()
+  const stockAlertsQuery = useStockAlertsSummaryQuery()
   const createMutation = useCreateProductMutation()
   const [formError, setFormError] = useState<string | null>(null)
   const [serverFieldErrors, setServerFieldErrors] = useState<FieldErrors>({})
 
   const productNames = productNamesQuery.data ?? EMPTY_PRODUCT_NAMES
+  const globalThresholds =
+    stockAlertsQuery.data?.globalThresholds ?? DEFAULT_LOW_STOCK_THRESHOLDS
 
   const productNameOptions: ReadonlyArray<CreatableSelectOption> = useMemo(
     () =>
@@ -120,6 +125,7 @@ function CreateProductFormContent({
     contentSize: null,
     sellPrice: null,
     initialStock: null,
+    lowStockThreshold: null,
     karungRows: createEmptyKarungRows(),
   }
 
@@ -140,6 +146,7 @@ function CreateProductFormContent({
           contentSize: value.contentSize,
           sellPrice: value.sellPrice,
           initialStock: value.initialStock,
+          lowStockThreshold: value.lowStockThreshold ?? null,
           karungRows: value.karungRows,
         })
 
@@ -264,10 +271,15 @@ function CreateProductFormContent({
                   clearFieldError('productNameId')
                   clearFieldError('newProductName')
                   clearFieldError('type')
+                  clearFieldError('lowStockThreshold')
                   form.setFieldValue('productNameId', nextId)
                   form.setFieldValue('newProductName', '')
 
                   const matched = productNames.find((pn) => pn.id === nextId)
+                  form.setFieldValue(
+                    'lowStockThreshold',
+                    matched?.lowStockThreshold ?? null,
+                  )
                   if (matched && currentType) {
                     const allowed = getAllowedTypesForBaseUnit(matched.baseUnit)
                     if (!allowed.includes(currentType)) {
@@ -282,14 +294,18 @@ function CreateProductFormContent({
                 onCreateNew={(nextName) => {
                   clearFieldError('productNameId')
                   clearFieldError('newProductName')
+                  clearFieldError('lowStockThreshold')
                   form.setFieldValue('productNameId', '')
                   form.setFieldValue('newProductName', nextName)
+                  form.setFieldValue('lowStockThreshold', null)
                 }}
                 onClear={() => {
                   clearFieldError('productNameId')
                   clearFieldError('newProductName')
+                  clearFieldError('lowStockThreshold')
                   form.setFieldValue('productNameId', '')
                   form.setFieldValue('newProductName', '')
+                  form.setFieldValue('lowStockThreshold', null)
                 }}
               />
 
@@ -544,6 +560,37 @@ function CreateProductFormContent({
                   </div>
                 </div>
               )}
+
+              {currentBaseUnit && (
+                <form.Field name="lowStockThreshold">
+                  {(field) => (
+                    <NumberField
+                      field={{
+                        name: field.name,
+                        state: {
+                          value: field.state.value ?? null,
+                          meta: field.state.meta,
+                        },
+                        handleBlur: field.handleBlur,
+                        handleChange: (val) => {
+                          clearFieldError('lowStockThreshold')
+                          field.handleChange(val)
+                        },
+                      }}
+                      label="Batas Stok Hampir Habis"
+                      placeholder={`Batas umum: ${formatQuantity(globalThresholds[currentBaseUnit])}`}
+                      min={0}
+                      step={currentBaseUnit === 'kg' ? 0.1 : 1}
+                      unit={currentBaseUnit}
+                      optional
+                      validator={false}
+                      hint={`Kosong berarti memakai batas umum (${formatQuantity(globalThresholds[currentBaseUnit])} ${currentBaseUnit}). Berlaku untuk semua jenis dalam nama barang ini.`}
+                      disabled={createMutation.isPending}
+                      error={serverFieldErrors.lowStockThreshold}
+                    />
+                  )}
+                </form.Field>
+              )}
             </>
           )
         }}
@@ -563,10 +610,13 @@ function EditProductFormContent({
   onClose,
   onSuccess,
 }: EditProductFormContentProps) {
+  const stockAlertsQuery = useStockAlertsSummaryQuery()
   const updateMutation = useUpdateProductMutation()
   const [formError, setFormError] = useState<string | null>(null)
   const [serverFieldErrors, setServerFieldErrors] = useState<FieldErrors>({})
 
+  const globalThresholds =
+    stockAlertsQuery.data?.globalThresholds ?? DEFAULT_LOW_STOCK_THRESHOLDS
   const structureLocked = editingProduct.hasHistory
 
   const clearFieldError = (fieldName: string) => {
@@ -583,6 +633,7 @@ function EditProductFormContent({
     type: editingProduct.type,
     contentSize: editingProduct.contentSize,
     sellPrice: editingProduct.sellPrice,
+    lowStockThreshold: editingProduct.lowStockThreshold,
   }
 
   const form = useForm({
@@ -607,6 +658,7 @@ function EditProductFormContent({
             type: submittedType,
             contentSize: normalizedContentSize,
             sellPrice: value.sellPrice,
+            lowStockThreshold: value.lowStockThreshold ?? null,
           },
         })
         onSuccess(`Barang "${res.data.label}" berhasil diperbarui.`)
@@ -810,6 +862,35 @@ function EditProductFormContent({
           )
         }}
       </form.Subscribe>
+
+      <form.Field name="lowStockThreshold">
+        {(field) => (
+          <NumberField
+            field={{
+              name: field.name,
+              state: {
+                value: field.state.value ?? null,
+                meta: field.state.meta,
+              },
+              handleBlur: field.handleBlur,
+              handleChange: (val) => {
+                clearFieldError('lowStockThreshold')
+                field.handleChange(val)
+              },
+            }}
+            label="Batas Stok Hampir Habis"
+            placeholder={`Batas umum: ${formatQuantity(globalThresholds[editingProduct.baseUnit])}`}
+            min={0}
+            step={editingProduct.baseUnit === 'kg' ? 0.1 : 1}
+            unit={editingProduct.baseUnit}
+            optional
+            validator={false}
+            hint={`Kosong berarti memakai batas umum (${formatQuantity(globalThresholds[editingProduct.baseUnit])} ${editingProduct.baseUnit}). Berlaku untuk semua jenis "${editingProduct.productName}".`}
+            disabled={updateMutation.isPending}
+            error={serverFieldErrors.lowStockThreshold}
+          />
+        )}
+      </form.Field>
 
       <div
         role="status"

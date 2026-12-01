@@ -2,6 +2,8 @@ import crypto from 'node:crypto'
 import { hashPassword } from 'better-auth/crypto'
 import { eq } from 'drizzle-orm'
 import { evaluatePasswordStrength } from '@/lib/password-strength'
+import { toNumericString } from '@/lib/products'
+import { DEFAULT_LOW_STOCK_THRESHOLDS } from '@/lib/stock-alerts'
 import { closeDb, getDb } from '@/server/db'
 import * as schema from '@/server/db/schema'
 
@@ -52,8 +54,13 @@ export async function runSeed(): Promise<void> {
       id: 1,
       appName: 'Kasiar',
       maxCashiers: 1,
+      lowStockThresholdPcs: DEFAULT_LOW_STOCK_THRESHOLDS.pcs,
+      lowStockThresholdButir: DEFAULT_LOW_STOCK_THRESHOLDS.butir,
+      lowStockThresholdKg: toNumericString(DEFAULT_LOW_STOCK_THRESHOLDS.kg),
     })
-    console.log('Pengaturan awal dibuat (nama aplikasi: Kasiar, batas kasir: 1).')
+    console.log(
+      `Pengaturan awal dibuat (nama aplikasi: Kasiar, batas kasir: 1, batas stok: pcs ${DEFAULT_LOW_STOCK_THRESHOLDS.pcs}, butir ${DEFAULT_LOW_STOCK_THRESHOLDS.butir}, kg ${DEFAULT_LOW_STOCK_THRESHOLDS.kg}).`,
+    )
   } else {
     console.log('Pengaturan aplikasi sudah ada, dilewati.')
   }

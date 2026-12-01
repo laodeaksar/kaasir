@@ -8,6 +8,8 @@ import { apiClient } from '@/lib/api-client'
 import type { RootContextData } from '@/lib/auth-server'
 import type { UpdateSettingsInput } from '@/validators/settings'
 import { authKeys } from './auth'
+import { productsKeys } from './products'
+import { stockAlertsKeys } from './stock-alerts'
 
 export const settingsKeys = {
   all: ['settings'] as const,
@@ -23,6 +25,9 @@ export interface PublicAppConfig {
 export interface AdminSettingsData {
   appName: string
   maxCashiers: number
+  lowStockThresholdPcs: number
+  lowStockThresholdButir: number
+  lowStockThresholdKg: number
   activeCashiers: number
   updatedAt: string | null
 }
@@ -69,6 +74,8 @@ export function useUpdateSettingsMutation() {
         queryClient.invalidateQueries({ queryKey: settingsKeys.all }),
         queryClient.invalidateQueries({ queryKey: authKeys.rootContext() }),
         queryClient.invalidateQueries({ queryKey: ['users'] }),
+        queryClient.invalidateQueries({ queryKey: productsKeys.all }),
+        queryClient.invalidateQueries({ queryKey: stockAlertsKeys.all }),
       ])
     },
   })

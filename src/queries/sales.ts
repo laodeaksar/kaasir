@@ -14,6 +14,7 @@ import type {
 } from '@/validators/sales'
 import { debtsKeys } from './debts'
 import { productsKeys } from './products'
+import { stockAlertsKeys } from './stock-alerts'
 
 export const salesKeys = {
   all: ['sales'] as const,
@@ -87,6 +88,7 @@ export function useCreateSaleMutation() {
         queryClient.invalidateQueries({ queryKey: salesKeys.all }),
         queryClient.invalidateQueries({ queryKey: productsKeys.all }),
         queryClient.invalidateQueries({ queryKey: debtsKeys.all }),
+        queryClient.invalidateQueries({ queryKey: stockAlertsKeys.all }),
       ])
     },
   })

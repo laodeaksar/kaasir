@@ -15,6 +15,7 @@ import { AlertTriangle, FileQuestion, Home, RefreshCw } from 'lucide-react'
 import { Button } from '@/components/atoms/Button'
 import { ThemeProvider } from '@/components/atoms/ThemeProvider'
 import { ConfirmProvider } from '@/components/organisms/ConfirmProvider'
+import { StockAlertLoginTrigger } from '@/components/organisms/StockAlertLoginTrigger'
 import { ToastProvider } from '@/components/organisms/ToastProvider'
 import { AppLayout } from '@/components/templates/AppLayout'
 import { THEME_INIT_SCRIPT } from '@/lib/theme'
@@ -24,6 +25,7 @@ import {
   useLogoutMutation,
 } from '@/queries/auth'
 import { useAppConfigQuery } from '@/queries/settings'
+import { useStockAlertsSummaryQuery } from '@/queries/stock-alerts'
 import type { ActiveSession } from '@/server/auth'
 import appCss from '@/styles/app.css?url'
 
@@ -124,6 +126,9 @@ function RootRouteComponent() {
   const appName = appConfigQuery.data?.appName || context.appName
   const session = context.session
   const isLoginRoute = pathname === '/login'
+  const stockAlertsQuery = useStockAlertsSummaryQuery(
+    Boolean(session) && !isLoginRoute,
+  )
 
   const handleLogout = async () => {
     await logoutMutation.mutateAsync()
@@ -139,10 +144,19 @@ function RootRouteComponent() {
     <AppLayout
       appName={appName}
       user={session?.user ?? null}
+      stockAlertCount={stockAlertsQuery.data?.totalAlertCount ?? 0}
+      hasOutOfStock={(stockAlertsQuery.data?.outOfStockCount ?? 0) > 0}
       showAdminSection={session?.user.role === 'admin'}
       onLogout={session ? () => void handleLogout() : undefined}
       isLoggingOut={logoutMutation.isPending}
     >
+      {session && (
+        <StockAlertLoginTrigger
+          sessionId={session.sessionId}
+          summary={stockAlertsQuery.data}
+          isSuccess={stockAlertsQuery.isSuccess}
+        />
+      )}
       <Outlet />
     </AppLayout>
   )

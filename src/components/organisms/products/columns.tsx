@@ -72,13 +72,25 @@ export function createProductColumns({
       },
       cell: (info) => {
         const product = info.row.original
+        const showAlertBadge =
+          product.isActive && product.stockStatus !== 'aman'
+
         return (
-          <span className="inline-flex items-baseline gap-1 font-medium tabular-nums text-base-content">
-            <span>{formatQuantity(info.getValue())}</span>
-            <span className="text-xs text-base-content/65">
-              {product.baseUnit}
+          <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
+            <span className="inline-flex items-baseline gap-1 font-medium tabular-nums text-base-content">
+              <span>{formatQuantity(info.getValue())}</span>
+              <span className="text-xs text-base-content/65">
+                {product.baseUnit}
+              </span>
             </span>
-          </span>
+            {showAlertBadge && (
+              <Badge
+                tone={product.stockStatus === 'habis' ? 'error' : 'warning'}
+              >
+                {product.stockStatus === 'habis' ? 'Habis' : 'Hampir habis'}
+              </Badge>
+            )}
+          </div>
         )
       },
     }),

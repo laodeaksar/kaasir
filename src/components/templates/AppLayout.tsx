@@ -7,6 +7,8 @@ import type { SessionUser } from '@/server/auth'
 export interface AppLayoutProps {
   appName: string
   user?: SessionUser | null
+  stockAlertCount?: number
+  hasOutOfStock?: boolean
   showAdminSection?: boolean
   onLogout?: () => void
   isLoggingOut?: boolean
@@ -16,6 +18,8 @@ export interface AppLayoutProps {
 export function AppLayout({
   appName,
   user,
+  stockAlertCount = 0,
+  hasOutOfStock = false,
   showAdminSection = false,
   onLogout,
   isLoggingOut = false,
@@ -28,6 +32,8 @@ export function AppLayout({
       <Sidebar
         appName={appName}
         user={user}
+        stockAlertCount={stockAlertCount}
+        hasOutOfStock={hasOutOfStock}
         open={sidebarOpen}
         onClose={() => setSidebarOpen(false)}
         showAdminSection={showAdminSection}
@@ -39,6 +45,8 @@ export function AppLayout({
         <Navbar
           appName={appName}
           user={user}
+          stockAlertCount={stockAlertCount}
+          hasOutOfStock={hasOutOfStock}
           onOpenSidebar={() => setSidebarOpen(true)}
           onLogout={onLogout}
           isLoggingOut={isLoggingOut}

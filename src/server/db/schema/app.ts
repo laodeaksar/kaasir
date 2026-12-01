@@ -43,6 +43,10 @@ export const productNames = pgTable(
     stock: numeric('stock', { precision: 12, scale: 1 })
       .notNull()
       .default('0.0'),
+    lowStockThreshold: numeric('low_stock_threshold', {
+      precision: 12,
+      scale: 1,
+    }),
     createdAt: timestamp('created_at', { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -52,6 +56,10 @@ export const productNames = pgTable(
   },
   (table) => [
     check('product_names_stock_non_negative', sql`${table.stock} >= 0`),
+    check(
+      'product_names_low_stock_threshold_non_negative',
+      sql`${table.lowStockThreshold} IS NULL OR ${table.lowStockThreshold} >= 0`,
+    ),
     uniqueIndex('product_names_name_lower_unique').on(sql`lower(${table.name})`),
     index('product_names_name_idx').on(table.name),
   ],
@@ -231,6 +239,18 @@ export const settings = pgTable(
     id: integer('id').primaryKey().default(1),
     appName: text('app_name').notNull().default('Kasiar'),
     maxCashiers: integer('max_cashiers').notNull().default(1),
+    lowStockThresholdPcs: integer('low_stock_threshold_pcs')
+      .notNull()
+      .default(15),
+    lowStockThresholdButir: integer('low_stock_threshold_butir')
+      .notNull()
+      .default(30),
+    lowStockThresholdKg: numeric('low_stock_threshold_kg', {
+      precision: 12,
+      scale: 1,
+    })
+      .notNull()
+      .default('50.0'),
     updatedAt: timestamp('updated_at', { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -238,5 +258,17 @@ export const settings = pgTable(
   (table) => [
     check('settings_singleton_id', sql`${table.id} = 1`),
     check('settings_max_cashiers_positive', sql`${table.maxCashiers} >= 1`),
+    check(
+      'settings_low_stock_threshold_pcs_non_negative',
+      sql`${table.lowStockThresholdPcs} >= 0`,
+    ),
+    check(
+      'settings_low_stock_threshold_butir_non_negative',
+      sql`${table.lowStockThresholdButir} >= 0`,
+    ),
+    check(
+      'settings_low_stock_threshold_kg_non_negative',
+      sql`${table.lowStockThresholdKg} >= 0`,
+    ),
   ],
 )

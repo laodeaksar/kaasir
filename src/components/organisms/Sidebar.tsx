@@ -29,6 +29,8 @@ export interface SidebarNavItem {
 export interface SidebarProps {
   appName: string
   user?: SessionUser | null
+  stockAlertCount?: number
+  hasOutOfStock?: boolean
   open: boolean
   onClose: () => void
   showAdminSection?: boolean
@@ -54,10 +56,14 @@ function NavItemRow({
   item,
   currentPath,
   onNavigate,
+  badgeCount = 0,
+  badgeDanger = false,
 }: {
   item: SidebarNavItem
   currentPath: string
   onNavigate: () => void
+  badgeCount?: number
+  badgeDanger?: boolean
 }) {
   const Icon = item.icon
   const isActive = item.to
@@ -74,6 +80,52 @@ function NavItemRow({
       >
         <Icon className="size-4 shrink-0" />
         <span className="truncate">{item.label}</span>
+      </div>
+    )
+  }
+
+  if (item.id === 'barang' && badgeCount > 0) {
+    return (
+      <div
+        className={cn(
+          'flex min-h-11 items-center gap-1 rounded-box transition-colors',
+          isActive
+            ? 'bg-primary text-primary-content'
+            : 'text-base-content/80 hover:bg-base-200 hover:text-base-content',
+        )}
+      >
+        <Link
+          to={item.to}
+          onClick={onNavigate}
+          className="flex min-h-11 min-w-0 flex-1 items-center gap-3 pl-3 pr-1 py-2 text-sm font-medium whitespace-nowrap"
+        >
+          <Icon className="size-4 shrink-0" />
+          <span className="truncate">{item.label}</span>
+        </Link>
+        <Link
+          to="/barang"
+          search={{
+            q: '',
+            halaman: 1,
+            stok: 'menipis',
+            aksi: '',
+            id: '',
+            kembali: '',
+          }}
+          onClick={onNavigate}
+          className="flex items-center pr-2.5 py-2 shrink-0"
+          aria-label={`${badgeCount} nama barang stok hampir habis atau habis. Buka daftar barang menipis.`}
+          title="Lihat barang stok menipis & habis"
+        >
+          <span
+            className={cn(
+              'badge badge-sm font-semibold tabular-nums',
+              badgeDanger ? 'badge-error' : 'badge-warning',
+            )}
+          >
+            {badgeCount}
+          </span>
+        </Link>
       </div>
     )
   }
@@ -98,6 +150,8 @@ function NavItemRow({
 export function Sidebar({
   appName,
   user,
+  stockAlertCount = 0,
+  hasOutOfStock = false,
   open,
   onClose,
   showAdminSection = false,
@@ -147,6 +201,8 @@ export function Sidebar({
               item={item}
               currentPath={pathname}
               onNavigate={onClose}
+              badgeCount={item.id === 'barang' ? stockAlertCount : 0}
+              badgeDanger={hasOutOfStock}
             />
           ))}
         </div>

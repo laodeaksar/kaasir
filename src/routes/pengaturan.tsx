@@ -42,7 +42,13 @@ export const Route = createFileRoute('/pengaturan')({
 interface SettingsFormProps {
   initialData: AdminSettingsData
   isSubmitting: boolean
-  onSave: (payload: { appName: string; maxCashiers: number }) => Promise<void>
+  onSave: (payload: {
+    appName: string
+    maxCashiers: number
+    lowStockThresholdPcs: number
+    lowStockThresholdButir: number
+    lowStockThresholdKg: number
+  }) => Promise<void>
 }
 
 function SettingsForm({
@@ -67,6 +73,11 @@ function SettingsForm({
     defaultValues: {
       appName: initialData.appName,
       maxCashiers: initialData.maxCashiers as number | null,
+      lowStockThresholdPcs: initialData.lowStockThresholdPcs as number | null,
+      lowStockThresholdButir: initialData.lowStockThresholdButir as
+        | number
+        | null,
+      lowStockThresholdKg: initialData.lowStockThresholdKg as number | null,
     },
     validators: {
       onSubmit: updateSettingsSchema,
@@ -89,6 +100,9 @@ function SettingsForm({
         await onSave({
           appName: value.appName.trim(),
           maxCashiers: value.maxCashiers as number,
+          lowStockThresholdPcs: value.lowStockThresholdPcs as number,
+          lowStockThresholdButir: value.lowStockThresholdButir as number,
+          lowStockThresholdKg: value.lowStockThresholdKg as number,
         })
       } catch (error) {
         if (isApiError(error)) {
@@ -170,6 +184,96 @@ function SettingsForm({
         )}
       </form.Field>
 
+      <div className="space-y-4 border-t border-base-300 pt-5">
+        <div className="space-y-1">
+          <h2 className="text-sm font-bold text-base-content">
+            Batas Stok Hampir Habis (Umum)
+          </h2>
+          <p className="text-xs leading-relaxed text-base-content/70">
+            Barang dengan stok di bawah atau sama dengan batas ini akan ditandai{' '}
+            <strong>Hampir habis</strong> (dan <strong>Habis</strong> jika stok
+            0). Berlaku untuk semua nama barang yang tidak punya batas khusus.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <form.Field name="lowStockThresholdPcs">
+            {(field) => (
+              <NumberField
+                field={{
+                  name: field.name,
+                  state: field.state,
+                  handleBlur: field.handleBlur,
+                  handleChange: (val) => {
+                    clearFieldError('lowStockThresholdPcs')
+                    field.handleChange(val)
+                  },
+                }}
+                label="Batas Satuan pcs"
+                placeholder="15"
+                hint="Bilangan bulat (0 atau lebih)."
+                required
+                min={0}
+                step={1}
+                unit="pcs"
+                disabled={isSubmitting}
+                error={serverFieldErrors.lowStockThresholdPcs}
+              />
+            )}
+          </form.Field>
+
+          <form.Field name="lowStockThresholdButir">
+            {(field) => (
+              <NumberField
+                field={{
+                  name: field.name,
+                  state: field.state,
+                  handleBlur: field.handleBlur,
+                  handleChange: (val) => {
+                    clearFieldError('lowStockThresholdButir')
+                    field.handleChange(val)
+                  },
+                }}
+                label="Batas Satuan butir"
+                placeholder="30"
+                hint="Bilangan bulat (0 atau lebih)."
+                required
+                min={0}
+                step={1}
+                unit="butir"
+                disabled={isSubmitting}
+                error={serverFieldErrors.lowStockThresholdButir}
+              />
+            )}
+          </form.Field>
+
+          <form.Field name="lowStockThresholdKg">
+            {(field) => (
+              <NumberField
+                field={{
+                  name: field.name,
+                  state: field.state,
+                  handleBlur: field.handleBlur,
+                  handleChange: (val) => {
+                    clearFieldError('lowStockThresholdKg')
+                    field.handleChange(val)
+                  },
+                }}
+                label="Batas Satuan kg"
+                placeholder="50"
+                hint="Boleh 1 angka desimal (mis. 2,5)."
+                required
+                min={0}
+                step={0.1}
+                unit="kg"
+                disabled={isSubmitting}
+                error={serverFieldErrors.lowStockThresholdKg}
+              />
+            )}
+          </form.Field>
+        </div>
+      </div>
+
       <div className="flex flex-col gap-3 border-t border-base-300 pt-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="text-xs text-base-content/60">
           {initialData.updatedAt ? (
@@ -215,12 +319,15 @@ function PengaturanPage() {
   const handleSave = async (payload: {
     appName: string
     maxCashiers: number
+    lowStockThresholdPcs: number
+    lowStockThresholdButir: number
+    lowStockThresholdKg: number
   }) => {
     await updateMutation.mutateAsync(payload)
     await router.invalidate()
     toast.success(
       'Pengaturan berhasil disimpan',
-      `Nama aplikasi diatur menjadi "${payload.appName}" dengan batas ${payload.maxCashiers} kasir aktif.`,
+      `Nama aplikasi, batas kasir (${payload.maxCashiers} aktif), dan batas stok hampir habis berhasil diperbarui.`,
     )
     if (search.kembali) {
       await navigate({ to: search.kembali })
@@ -232,7 +339,7 @@ function PengaturanPage() {
       <ReturnBackBar kembali={search.kembali} />
       <PageHeader
         title="Pengaturan"
-        description="Ubah nama aplikasi dan batas jumlah akun kasir yang dapat aktif bersamaan."
+        description="Ubah nama aplikasi, batas jumlah akun kasir aktif, dan batas umum peringatan stok hampir habis."
         action={
           <HeaderButton
             type="submit"
@@ -247,7 +354,7 @@ function PengaturanPage() {
       />
 
       {settingsQuery.isPending ? (
-        <Skeleton variant="form" rows={2} className="max-w-2xl" />
+        <Skeleton variant="form" rows={4} className="max-w-2xl" />
       ) : settingsQuery.isError ? (
         <div
           role="alert"
@@ -281,7 +388,7 @@ function PengaturanPage() {
         </div>
       ) : (
         <SettingsForm
-          key={`${settingsQuery.data.appName}-${settingsQuery.data.maxCashiers}-${settingsQuery.data.updatedAt ?? 'init'}`}
+          key={`${settingsQuery.data.appName}-${settingsQuery.data.maxCashiers}-${settingsQuery.data.lowStockThresholdPcs}-${settingsQuery.data.lowStockThresholdButir}-${settingsQuery.data.lowStockThresholdKg}-${settingsQuery.data.updatedAt ?? 'init'}`}
           initialData={settingsQuery.data}
           isSubmitting={updateMutation.isPending}
           onSave={handleSave}

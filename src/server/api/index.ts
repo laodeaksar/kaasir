@@ -20,6 +20,7 @@ import { productsApi } from './products'
 import { reportsApi } from './reports'
 import { salesApi } from './sales'
 import { settingsApi } from './settings'
+import { stockAlertsApi } from './stock-alerts'
 import { stockEntriesApi } from './stock-entries'
 import { usersApi } from './users'
 
@@ -285,6 +286,7 @@ apiApp.get('/admin/check', requireAuth, requireAdmin, (c) => {
 // Endpoint fitur operasional (kasir & admin, wajib login)
 apiApp.route('/products', productsApi)
 apiApp.route('/stock-entries', stockEntriesApi)
+apiApp.route('/stock-alerts', stockAlertsApi)
 apiApp.route('/customers', customersApi)
 apiApp.route('/sales', salesApi)
 apiApp.route('/debts', debtsApi)

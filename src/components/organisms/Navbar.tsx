@@ -1,11 +1,14 @@
-import { LogOut, Menu, Store } from 'lucide-react'
+import { LogOut, Menu, Store, TriangleAlert } from 'lucide-react'
 import { Link } from '@tanstack/react-router'
 import { ThemeToggle } from '@/components/atoms/ThemeToggle'
+import { cn } from '@/lib/cn'
 import type { SessionUser } from '@/server/auth'
 
 export interface NavbarProps {
   appName: string
   user?: SessionUser | null
+  stockAlertCount?: number
+  hasOutOfStock?: boolean
   onOpenSidebar: () => void
   onLogout?: () => void
   isLoggingOut?: boolean
@@ -14,6 +17,8 @@ export interface NavbarProps {
 export function Navbar({
   appName,
   user,
+  stockAlertCount = 0,
+  hasOutOfStock = false,
   onOpenSidebar,
   onLogout,
   isLoggingOut = false,
@@ -42,6 +47,42 @@ export function Navbar({
       </div>
 
       <div className="flex items-center gap-2 shrink-0">
+        {user && stockAlertCount > 0 && (
+          <Link
+            to="/barang"
+            search={{
+              q: '',
+              halaman: 1,
+              stok: 'menipis',
+              aksi: '',
+              id: '',
+              kembali: '',
+            }}
+            className="btn btn-ghost btn-sm min-h-10 gap-1.5 px-2.5 text-base-content/85 whitespace-nowrap shrink-0"
+            aria-label={`${stockAlertCount} nama barang stok hampir habis atau habis. Buka daftar barang.`}
+            title="Lihat barang stok hampir habis & habis"
+          >
+            <TriangleAlert
+              className={cn(
+                'size-4 shrink-0',
+                hasOutOfStock ? 'text-error' : 'text-warning',
+              )}
+              aria-hidden="true"
+            />
+            <span className="hidden md:inline text-xs font-medium">
+              Stok Menipis
+            </span>
+            <span
+              className={cn(
+                'badge badge-sm font-semibold tabular-nums',
+                hasOutOfStock ? 'badge-error' : 'badge-warning',
+              )}
+            >
+              {stockAlertCount}
+            </span>
+          </Link>
+        )}
+
         {user && (
           <div className="hidden sm:flex items-center gap-2 pr-1 text-sm text-base-content/75">
             <span className="font-medium text-base-content truncate max-w-40">
@@ -66,7 +107,10 @@ export function Navbar({
             title="Keluar"
           >
             {isLoggingOut ? (
-              <span className="loading loading-spinner loading-xs" aria-hidden="true" />
+              <span
+                className="loading loading-spinner loading-xs"
+                aria-hidden="true"
+              />
             ) : (
               <LogOut className="size-4 shrink-0" aria-hidden="true" />
             )}

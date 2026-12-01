@@ -12,6 +12,7 @@ import type {
   StockEntriesListSearch,
 } from '@/validators/stock-entries'
 import { productsKeys } from './products'
+import { stockAlertsKeys } from './stock-alerts'
 
 export const stockEntriesKeys = {
   all: ['stock-entries'] as const,
@@ -81,6 +82,7 @@ export function useCreateStockEntryMutation() {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: stockEntriesKeys.all }),
         queryClient.invalidateQueries({ queryKey: productsKeys.all }),
+        queryClient.invalidateQueries({ queryKey: stockAlertsKeys.all }),
       ])
     },
   })

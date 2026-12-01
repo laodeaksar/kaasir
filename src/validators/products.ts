@@ -3,6 +3,7 @@ import {
   KARUNG_SIZES,
   PRODUCT_TYPES,
   PRODUCT_TYPE_LABELS,
+  getBaseUnitForType,
   isCustomContentType,
   isKarungType,
   isValidContentSizeForType,
@@ -11,15 +12,19 @@ import {
 } from '@/lib/products'
 import type { KarungSize, ProductType } from '@/lib/products'
 import {
+  STOCK_FILTER_VALUES,
+  isValidThresholdForBaseUnit,
+} from '@/lib/stock-alerts'
+import type { StockFilterValue } from '@/lib/stock-alerts'
+import {
   aksiSearchSchema,
-  baseListSearchSchema,
   createListSearchSchema,
   itemIdSearchSchema,
   kembaliSearchSchema,
 } from './search'
 
 export { PRODUCT_TYPES, KARUNG_SIZES }
-export type { ProductType, KarungSize }
+export type { ProductType, KarungSize, StockFilterValue }
 
 export const PRODUCT_TYPE_OPTIONS: ReadonlyArray<{
   value: ProductType
@@ -29,10 +34,29 @@ export const PRODUCT_TYPE_OPTIONS: ReadonlyArray<{
   label: PRODUCT_TYPE_LABELS[type],
 }))
 
-export const productsListSearchSchema = baseListSearchSchema
+export const productStockFilterSchema = v.optional(
+  v.fallback(
+    v.pipe(
+      v.unknown(),
+      v.transform((val) => {
+        if (typeof val !== 'string') return 'semua'
+        const trimmed = val.trim().toLowerCase()
+        return trimmed === 'menipis' ? 'menipis' : 'semua'
+      }),
+      v.picklist(STOCK_FILTER_VALUES),
+    ),
+    'semua',
+  ),
+  'semua',
+)
+
+export const productsListSearchSchema = createListSearchSchema({
+  stok: productStockFilterSchema,
+})
 export type ProductsListSearch = v.InferOutput<typeof productsListSearchSchema>
 
 export const productsRouteSearchSchema = createListSearchSchema({
+  stok: productStockFilterSchema,
   aksi: aksiSearchSchema,
   id: itemIdSearchSchema,
   kembali: kembaliSearchSchema,
@@ -84,11 +108,36 @@ export const createProductSchema = v.pipe(
     contentSize: v.nullable(v.number('Isi harus berupa angka')),
     sellPrice: v.nullable(v.number('Harga jual harus berupa angka')),
     initialStock: v.nullable(v.number('Stok awal harus berupa angka')),
+    lowStockThreshold: v.optional(
+      v.nullable(v.number('Batas stok hampir habis harus berupa angka')),
+      null,
+    ),
     karungRows: v.array(karungCreateRowSchema),
   }),
   v.rawCheck(({ dataset, addIssue }) => {
     if (!dataset.typed) return
     const data = dataset.value
+
+    if (data.lowStockThreshold !== null && data.lowStockThreshold !== undefined) {
+      const baseUnit = getBaseUnitForType(data.type)
+      if (!isValidThresholdForBaseUnit(baseUnit, data.lowStockThreshold)) {
+        addIssue({
+          message:
+            baseUnit === 'kg'
+              ? 'Batas stok hampir habis untuk kg harus 0 atau lebih (maksimal 1 angka di belakang koma)'
+              : `Batas stok hampir habis untuk ${baseUnit} harus bilangan bulat 0 atau lebih`,
+          path: [
+            {
+              type: 'object',
+              origin: 'value',
+              input: data,
+              key: 'lowStockThreshold',
+              value: data.lowStockThreshold,
+            },
+          ],
+        })
+      }
+    }
 
     if (!data.productNameId) {
       if (data.newProductName.length < 2) {
@@ -313,6 +362,10 @@ export const updateProductSchema = v.pipe(
       ),
       v.transform((val) => val as number),
     ),
+    lowStockThreshold: v.optional(
+      v.nullable(v.number('Batas stok hampir habis harus berupa angka')),
+      null,
+    ),
   }),
   v.rawCheck(({ dataset, addIssue }) => {
     if (!dataset.typed) return
@@ -335,6 +388,27 @@ export const updateProductSchema = v.pipe(
           },
         ],
       })
+    }
+
+    if (data.lowStockThreshold !== null && data.lowStockThreshold !== undefined) {
+      const baseUnit = getBaseUnitForType(data.type)
+      if (!isValidThresholdForBaseUnit(baseUnit, data.lowStockThreshold)) {
+        addIssue({
+          message:
+            baseUnit === 'kg'
+              ? 'Batas stok hampir habis untuk kg harus 0 atau lebih (maksimal 1 angka di belakang koma)'
+              : `Batas stok hampir habis untuk ${baseUnit} harus bilangan bulat 0 atau lebih`,
+          path: [
+            {
+              type: 'object',
+              origin: 'value',
+              input: data,
+              key: 'lowStockThreshold',
+              value: data.lowStockThreshold,
+            },
+          ],
+        })
+      }
     }
   }),
 )

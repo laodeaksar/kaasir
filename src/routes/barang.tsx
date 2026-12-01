@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState } from 'react'
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
-import { Package, Plus, Tags } from 'lucide-react'
+import { CheckCircle2, Package, Plus, Tags } from 'lucide-react'
 import { Button } from '@/components/atoms/Button'
 import { HeaderButton } from '@/components/molecules/HeaderButton'
 import { PageHeader } from '@/components/molecules/PageHeader'
@@ -14,6 +14,7 @@ import { ProductFormModal } from '@/components/organisms/products/ProductFormMod
 import { ProductNamesModal } from '@/components/organisms/products/ProductNamesModal'
 import { createProductColumns } from '@/components/organisms/products/columns'
 import { getErrorMessage } from '@/lib/api-client'
+import { cn } from '@/lib/cn'
 import { useConfirm } from '@/lib/confirm'
 import { requireSession } from '@/lib/route-guards'
 import { useToast } from '@/lib/toast'
@@ -23,7 +24,17 @@ import {
   useToggleProductStatusMutation,
 } from '@/queries/products'
 import type { ProductItem } from '@/queries/products'
+import { useStockAlertsSummaryQuery } from '@/queries/stock-alerts'
 import { productsRouteSearchSchema } from '@/validators/products'
+import type { StockFilterValue } from '@/validators/products'
+
+const STOCK_FILTER_OPTIONS: ReadonlyArray<{
+  value: StockFilterValue
+  label: string
+}> = [
+  { value: 'semua', label: 'Semua' },
+  { value: 'menipis', label: 'Menipis & Habis' },
+]
 
 export const Route = createFileRoute('/barang')({
   beforeLoad: ({ context }) => {
@@ -43,7 +54,9 @@ function DataBarangPage() {
   const productsQuery = useProductsListQuery({
     q: search.q,
     halaman: search.halaman,
+    stok: search.stok,
   })
+  const stockAlertsQuery = useStockAlertsSummaryQuery()
   const deleteMutation = useDeleteProductMutation()
   const toggleStatusMutation = useToggleProductStatusMutation()
 
@@ -202,6 +215,17 @@ function DataBarangPage() {
     })
   }
 
+  const handleStockFilterChange = (nextStok: StockFilterValue) => {
+    void navigate({
+      search: (prev) => ({
+        ...prev,
+        stok: nextStok,
+        halaman: 1,
+      }),
+      replace: true,
+    })
+  }
+
   const handlePageChange = (nextPage: number) => {
     void navigate({
       search: (prev) => ({
@@ -211,16 +235,21 @@ function DataBarangPage() {
     })
   }
 
-  const handleResetSearch = () => {
+  const handleResetFilters = () => {
     void navigate({
       search: (prev) => ({
         ...prev,
         q: '',
+        stok: 'semua',
         halaman: 1,
       }),
       replace: true,
     })
   }
+
+  const alertCount = stockAlertsQuery.data?.totalAlertCount ?? 0
+  const hasOutOfStock = (stockAlertsQuery.data?.outOfStockCount ?? 0) > 0
+  const isLowStockFilter = search.stok === 'menipis'
 
   return (
     <section className="space-y-6">
@@ -268,6 +297,48 @@ function DataBarangPage() {
                 ariaLabel="Cari nama atau jenis barang"
               />
             }
+            filters={
+              <div
+                className="join"
+                role="group"
+                aria-label="Filter status stok barang"
+              >
+                {STOCK_FILTER_OPTIONS.map((opt) => {
+                  const active = search.stok === opt.value
+                  const showCount = opt.value === 'menipis' && alertCount > 0
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => handleStockFilterChange(opt.value)}
+                      className={cn(
+                        'btn join-item btn-sm min-h-11 px-3.5 gap-1.5',
+                        active
+                          ? 'btn-primary'
+                          : 'btn-ghost border border-base-300 bg-base-100 text-base-content/80',
+                      )}
+                      aria-pressed={active}
+                    >
+                      <span>{opt.label}</span>
+                      {showCount && (
+                        <span
+                          className={cn(
+                            'badge badge-xs font-semibold tabular-nums',
+                            active
+                              ? 'badge-neutral'
+                              : hasOutOfStock
+                                ? 'badge-error'
+                                : 'badge-warning',
+                          )}
+                        >
+                          {alertCount}
+                        </span>
+                      )}
+                    </button>
+                  )
+                })}
+              </div>
+            }
             actions={
               <Button
                 type="button"
@@ -281,27 +352,48 @@ function DataBarangPage() {
             }
           />
         }
-        emptyState={{
-          icon: <Package className="size-6" aria-hidden="true" />,
-          title: 'Belum ada data barang',
-          description:
-            'Tambahkan barang pertama (satuan dasar, dus, rak, atau karung) agar bisa mencatat barang masuk dan melayani kasir.',
-          action: (
-            <Button
-              type="button"
-              variant="primary"
-              onClick={openCreateModal}
-              leftIcon={<Plus className="size-4" aria-hidden="true" />}
-            >
-              Tambah Barang Pertama
-            </Button>
-          ),
-        }}
+        emptyState={
+          isLowStockFilter
+            ? {
+                icon: <CheckCircle2 className="size-6 text-success" aria-hidden="true" />,
+                title: 'Semua stok barang masih aman',
+                description:
+                  'Saat ini tidak ada barang aktif yang stoknya habis atau hampir habis.',
+                action: (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => handleStockFilterChange('semua')}
+                  >
+                    Lihat Semua Barang
+                  </Button>
+                ),
+              }
+            : {
+                icon: <Package className="size-6" aria-hidden="true" />,
+                title: 'Belum ada data barang',
+                description:
+                  'Tambahkan barang pertama (satuan dasar, dus, rak, atau karung) agar bisa mencatat barang masuk dan melayani kasir.',
+                action: (
+                  <Button
+                    type="button"
+                    variant="primary"
+                    onClick={openCreateModal}
+                    leftIcon={<Plus className="size-4" aria-hidden="true" />}
+                  >
+                    Tambah Barang Pertama
+                  </Button>
+                ),
+              }
+        }
         searchEmptyState={{
-          title: 'Barang tidak ditemukan',
-          description:
-            'Tidak ada barang yang cocok dengan kata kunci pencarian saat ini.',
-          onResetSearch: handleResetSearch,
+          title: isLowStockFilter
+            ? 'Barang stok menipis tidak ditemukan'
+            : 'Barang tidak ditemukan',
+          description: isLowStockFilter
+            ? 'Tidak ada barang stok menipis atau habis yang cocok dengan kata kunci pencarian saat ini.'
+            : 'Tidak ada barang yang cocok dengan kata kunci pencarian saat ini.',
+          onResetSearch: handleResetFilters,
         }}
       />
 
