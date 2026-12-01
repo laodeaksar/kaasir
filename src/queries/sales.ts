@@ -14,6 +14,7 @@ import type {
 } from '@/validators/sales'
 import { debtsKeys } from './debts'
 import { productsKeys } from './products'
+import { reportsKeys } from './reports'
 import { stockAlertsKeys } from './stock-alerts'
 
 export const salesKeys = {
@@ -38,6 +39,8 @@ export interface SaleHistoryItem {
   id: string
   saleDate: string
   total: number
+  paidAmount: number
+  remainingDebt: number
   paymentStatus: PaymentStatus
   customerId: string | null
   customerName: string | null
@@ -57,6 +60,8 @@ export interface CreatedSaleResponse {
     id: string
     saleDate: string
     total: number
+    paidAmount: number
+    remainingDebt: number
     paymentStatus: PaymentStatus
     customerName: string | null
     itemsCount: number
@@ -88,6 +93,7 @@ export function useCreateSaleMutation() {
         queryClient.invalidateQueries({ queryKey: salesKeys.all }),
         queryClient.invalidateQueries({ queryKey: productsKeys.all }),
         queryClient.invalidateQueries({ queryKey: debtsKeys.all }),
+        queryClient.invalidateQueries({ queryKey: reportsKeys.all }),
         queryClient.invalidateQueries({ queryKey: stockAlertsKeys.all }),
       ])
     },

@@ -206,12 +206,22 @@ export function CustomerDebtDetailModal({
                     className="rounded-box border border-base-300 bg-base-100 p-3.5 space-y-2.5"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-base-300/70 pb-2">
-                      <div>
-                        <p className="text-xs font-semibold text-base-content tabular-nums">
-                          {formatDateTime(sale.saleDate)}
-                        </p>
+                      <div className="space-y-0.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <p className="text-xs font-semibold text-base-content tabular-nums">
+                            {formatDateTime(sale.saleDate)}
+                          </p>
+                          <StatusBadgeCell status={sale.paymentStatus} />
+                        </div>
                         <p className="text-xs text-base-content/60">
                           Kasir: {sale.createdByName}
+                          {sale.paymentStatus === 'cicil' &&
+                            sale.paidAmount > 0 && (
+                              <span className="tabular-nums">
+                                {' '}
+                                · Dibayar awal: {formatRupiah(sale.paidAmount)}
+                              </span>
+                            )}
                         </p>
                       </div>
                       <span className="text-sm font-bold tabular-nums text-base-content">
@@ -282,6 +292,11 @@ export function CustomerDebtDetailModal({
                       </p>
                       <p className="text-xs text-base-content/60">
                         Dicatat oleh: {payment.createdByName}
+                        {payment.isInitialPayment && (
+                          <span className="ml-1.5 font-medium text-info">
+                            · Pembayaran awal saat transaksi
+                          </span>
+                        )}
                       </p>
                     </div>
                     <span className="text-sm font-bold tabular-nums text-success">

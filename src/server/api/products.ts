@@ -85,6 +85,7 @@ productsApi.get('/', async (c) => {
   const query = v.parse(productsListSearchSchema, {
     q: c.req.query('q'),
     halaman: c.req.query('halaman'),
+    status: c.req.query('status'),
     stok: c.req.query('stok'),
   })
 
@@ -106,6 +107,15 @@ productsApi.get('/', async (c) => {
   }
 
   if (query.stok === 'menipis') {
+    if (query.status === 'nonaktif') {
+      return c.json({
+        data: [],
+        total: 0,
+        page: query.halaman,
+        pageSize: DEFAULT_PAGE_SIZE,
+      })
+    }
+
     const alertNameIds = evaluatedNames
       .filter((item) => item.hasActiveProduct && item.status !== 'aman')
       .map((item) => item.productNameId)
@@ -121,6 +131,10 @@ productsApi.get('/', async (c) => {
 
     conditions.push(eq(schema.products.isActive, true))
     conditions.push(inArray(schema.products.productNameId, alertNameIds))
+  } else if (query.status === 'aktif') {
+    conditions.push(eq(schema.products.isActive, true))
+  } else if (query.status === 'nonaktif') {
+    conditions.push(eq(schema.products.isActive, false))
   }
 
   const whereClause = conditions.length > 0 ? and(...conditions) : undefined
@@ -344,6 +358,9 @@ productsApi.get('/names', async (c) => {
           }),
         }))
 
+      const activeProductCount = variants.filter((vItem) => vItem.isActive).length
+      const inactiveProductCount = variants.length - activeProductCount
+
       return {
         id: row.id,
         name: row.name,
@@ -352,6 +369,8 @@ productsApi.get('/names', async (c) => {
         lowStockThreshold:
           row.lowStockThreshold !== null ? Number(row.lowStockThreshold) : null,
         productCount: variants.length,
+        activeProductCount,
+        inactiveProductCount,
         existingKarungSizes: variants
           .filter((vItem) => vItem.type === 'karung')
           .map((vItem) => vItem.contentSize),
@@ -462,6 +481,83 @@ productsApi.patch('/names/:id', async (c) => {
       { message: result.message, fieldErrors: result.fieldErrors },
       result.status,
     )
+  }
+
+  return c.json({ data: result.data })
+})
+
+// Aktifkan / nonaktifkan seluruh varian barang di bawah satu nama barang sekaligus
+productsApi.patch('/names/:id/status', async (c) => {
+  if (!isDatabaseConfigured()) {
+    return c.json({ message: 'Database belum dikonfigurasi.' }, 503)
+  }
+
+  const id = c.req.param('id')
+  if (!isValidUuid(id)) {
+    return c.json({ message: 'Nama barang tidak ditemukan.' }, 404)
+  }
+
+  let body: unknown
+  try {
+    body = await c.req.json()
+  } catch {
+    return c.json({ message: 'Format data status tidak valid.' }, 400)
+  }
+
+  const parsed = v.safeParse(updateProductStatusSchema, body)
+  if (!parsed.success) {
+    return c.json({ message: 'Status aktif tidak valid.' }, 400)
+  }
+
+  const db = getDb()
+  const result = await db.transaction(async (tx) => {
+    const [existing] = await tx
+      .select({
+        id: schema.productNames.id,
+        name: schema.productNames.name,
+      })
+      .from(schema.productNames)
+      .where(eq(schema.productNames.id, id))
+      .limit(1)
+
+    if (!existing) {
+      return {
+        ok: false as const,
+        status: 404 as const,
+        message: 'Nama barang tidak ditemukan.',
+      }
+    }
+
+    const updatedRows = await tx
+      .update(schema.products)
+      .set({
+        isActive: parsed.output.isActive,
+        updatedAt: new Date(),
+      })
+      .where(eq(schema.products.productNameId, id))
+      .returning({ id: schema.products.id })
+
+    if (updatedRows.length === 0) {
+      return {
+        ok: false as const,
+        status: 409 as const,
+        message: `Nama barang "${existing.name}" belum memiliki varian barang untuk diubah statusnya.`,
+      }
+    }
+
+    return {
+      ok: true as const,
+      data: {
+        id: existing.id,
+        name: existing.name,
+        isActive: parsed.output.isActive,
+        updatedCount: updatedRows.length,
+      },
+    }
+  })
+
+  if (!result.ok) {
+    return c.json({ message: result.message }, result.status)
   }
 
   return c.json({ data: result.data })

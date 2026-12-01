@@ -6,6 +6,7 @@ import {
   ArrowRight,
   Banknote,
   CheckCircle2,
+  Coins,
   Minus,
   Plus,
   RefreshCw,
@@ -17,7 +18,11 @@ import {
 import { Button } from '@/components/atoms/Button'
 import { Skeleton } from '@/components/atoms/Skeleton'
 import { EmptyState } from '@/components/molecules/EmptyState'
-import { NumberField, SelectField } from '@/components/molecules/FormFields'
+import {
+  NumberField,
+  RupiahField,
+  SelectField,
+} from '@/components/molecules/FormFields'
 import type { SelectOption } from '@/components/molecules/FormFields'
 import { Modal } from '@/components/organisms/Modal'
 import { getErrorMessage, isApiError } from '@/lib/api-client'
@@ -89,9 +94,9 @@ function SaleFormContent({ onClose }: SaleFormContentProps) {
   const productsQuery = useProductOptionsQuery()
   const [step, setStep] = useState<SaleStep>(1)
   const [paymentStatus, setPaymentStatus] = useState<PaymentStatus>('lunas')
-  const customersQuery = useCustomerOptionsQuery(
-    step === 3 && paymentStatus === 'utang',
-  )
+  const requiresCustomer =
+    paymentStatus === 'utang' || paymentStatus === 'cicil'
+  const customersQuery = useCustomerOptionsQuery(step === 3 && requiresCustomer)
   const createSaleMutation = useCreateSaleMutation()
 
   const [selectedProductId, setSelectedProductId] = useState('')
@@ -100,6 +105,8 @@ function SaleFormContent({ onClose }: SaleFormContentProps) {
   const [pickerResetKey, setPickerResetKey] = useState(0)
 
   const [cart, setCart] = useState<Array<CartEntry>>([])
+  const [paidAmount, setPaidAmount] = useState<number | null>(null)
+  const [paidAmountError, setPaidAmountError] = useState<string | null>(null)
   const [customerId, setCustomerId] = useState('')
   const [customerError, setCustomerError] = useState<string | null>(null)
   const [customerModalOpen, setCustomerModalOpen] = useState(false)
@@ -408,6 +415,7 @@ function SaleFormContent({ onClose }: SaleFormContentProps) {
     setPickerError(null)
     setCheckoutError(null)
     setCustomerError(null)
+    setPaidAmountError(null)
 
     if (targetStep > 1 && enrichedCart.length === 0) {
       setPickerError('Tambahkan minimal 1 barang ke keranjang terlebih dahulu.')
@@ -428,6 +436,7 @@ function SaleFormContent({ onClose }: SaleFormContentProps) {
 
     setCheckoutError(null)
     setCustomerError(null)
+    setPaidAmountError(null)
 
     if (enrichedCart.length === 0) {
       setCheckoutError('Tambahkan minimal 1 barang ke keranjang.')
@@ -439,8 +448,34 @@ function SaleFormContent({ onClose }: SaleFormContentProps) {
       return
     }
 
-    if (paymentStatus === 'utang' && !customerId) {
-      setCustomerError('Nama pembeli wajib dipilih untuk transaksi utang.')
+    let hasValidationError = false
+
+    if (paymentStatus === 'cicil') {
+      if (
+        paidAmount === null ||
+        !Number.isInteger(paidAmount) ||
+        paidAmount <= 0
+      ) {
+        setPaidAmountError('Jumlah yang dibayar sekarang harus lebih dari Rp0.')
+        hasValidationError = true
+      } else if (paidAmount >= grandTotal) {
+        setPaidAmountError(
+          'Jumlah dibayar sebagian harus kurang dari total belanja. Pilih "Lunas" jika dibayar penuh.',
+        )
+        hasValidationError = true
+      }
+    }
+
+    if (requiresCustomer && !customerId) {
+      setCustomerError(
+        paymentStatus === 'cicil'
+          ? 'Nama pembeli wajib dipilih untuk transaksi bayar sebagian.'
+          : 'Nama pembeli wajib dipilih untuk transaksi utang.',
+      )
+      hasValidationError = true
+    }
+
+    if (hasValidationError) {
       return
     }
 
@@ -452,18 +487,23 @@ function SaleFormContent({ onClose }: SaleFormContentProps) {
           quantity: item.quantity,
         })),
         paymentStatus,
-        customerId: paymentStatus === 'utang' ? customerId : '',
+        paidAmount:
+          paymentStatus === 'cicil'
+            ? (paidAmount ?? 0)
+            : paymentStatus === 'lunas'
+              ? grandTotal
+              : 0,
+        customerId: requiresCustomer ? customerId : '',
       })
 
-      const statusText =
-        res.data.paymentStatus === 'utang'
-          ? `Utang (${res.data.customerName ?? 'Pembeli'})`
-          : 'Lunas'
+      const toastDetail =
+        res.data.paymentStatus === 'cicil'
+          ? `Total ${formatRupiah(res.data.total)} · Dibayar awal ${formatRupiah(res.data.paidAmount)} · Sisa utang ${formatRupiah(res.data.remainingDebt)} (${res.data.customerName ?? 'Pembeli'}).`
+          : res.data.paymentStatus === 'utang'
+            ? `Total ${formatRupiah(res.data.total)} · Utang (${res.data.customerName ?? 'Pembeli'}). Stok barang sudah berkurang otomatis.`
+            : `Total ${formatRupiah(res.data.total)} · Lunas. Stok barang sudah berkurang otomatis.`
 
-      toast.success(
-        'Transaksi berhasil disimpan',
-        `Total ${formatRupiah(res.data.total)} · ${statusText}. Stok barang sudah berkurang otomatis.`,
-      )
+      toast.success('Transaksi berhasil disimpan', toastDetail)
 
       onClose()
     } catch (error) {
@@ -493,6 +533,9 @@ function SaleFormContent({ onClose }: SaleFormContentProps) {
         return
       }
 
+      if (isApiError(error) && error.fieldErrors.paidAmount) {
+        setPaidAmountError(error.fieldErrors.paidAmount)
+      }
       if (isApiError(error) && error.fieldErrors.customerId) {
         setCustomerError(error.fieldErrors.customerId)
       }
@@ -1060,7 +1103,7 @@ function SaleFormContent({ onClose }: SaleFormContentProps) {
           <div className="space-y-2">
             <p className="text-sm font-medium text-base-content">Cara Bayar</p>
             <div
-              className="grid grid-cols-2 gap-2.5"
+              className="grid grid-cols-1 gap-2.5 sm:grid-cols-3"
               role="group"
               aria-label="Pilih cara bayar"
             >
@@ -1068,6 +1111,7 @@ function SaleFormContent({ onClose }: SaleFormContentProps) {
                 type="button"
                 onClick={() => {
                   setPaymentStatus('lunas')
+                  setPaidAmountError(null)
                   setCustomerError(null)
                   setCheckoutError(null)
                 }}
@@ -1087,7 +1131,30 @@ function SaleFormContent({ onClose }: SaleFormContentProps) {
               <button
                 type="button"
                 onClick={() => {
+                  setPaymentStatus('cicil')
+                  setPaidAmountError(null)
+                  setCustomerError(null)
+                  setCheckoutError(null)
+                }}
+                disabled={createSaleMutation.isPending}
+                aria-pressed={paymentStatus === 'cicil'}
+                className={cn(
+                  'btn min-h-12 gap-2 text-sm font-semibold',
+                  paymentStatus === 'cicil'
+                    ? 'btn-info'
+                    : 'btn-ghost border border-base-300 bg-base-100 text-base-content',
+                )}
+              >
+                <Coins className="size-4 shrink-0" aria-hidden="true" />
+                <span>Bayar Sebagian</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
                   setPaymentStatus('utang')
+                  setPaidAmountError(null)
+                  setCustomerError(null)
                   setCheckoutError(null)
                 }}
                 disabled={createSaleMutation.isPending}
@@ -1105,11 +1172,64 @@ function SaleFormContent({ onClose }: SaleFormContentProps) {
             </div>
           </div>
 
-          {paymentStatus === 'utang' && (
+          {paymentStatus === 'cicil' && (
+            <div className="space-y-3 rounded-box border border-info/35 bg-info/5 p-4">
+              <RupiahField
+                field={{
+                  name: 'paidAmount',
+                  state: {
+                    value: paidAmount,
+                    meta: { errors: [] },
+                  },
+                  handleBlur: () => undefined,
+                  handleChange: (val) => {
+                    setPaidAmountError(null)
+                    setCheckoutError(null)
+                    setPaidAmount(val)
+                  },
+                }}
+                label="Jumlah Dibayar Sekarang"
+                placeholder="Masukkan nominal yang dibayar..."
+                hint={`Harus lebih dari Rp0 dan kurang dari ${formatRupiah(grandTotal)}.`}
+                required
+                disabled={createSaleMutation.isPending}
+                error={paidAmountError ?? undefined}
+                validator={false}
+              />
+
+              {paidAmount !== null &&
+                Number.isInteger(paidAmount) &&
+                paidAmount > 0 &&
+                paidAmount < grandTotal && (
+                  <div className="grid grid-cols-1 gap-2 rounded-field border border-base-300 bg-base-100 p-3 text-xs sm:grid-cols-2">
+                    <div className="flex items-center justify-between gap-2 sm:block">
+                      <span className="text-base-content/65">
+                        Dibayar sekarang
+                      </span>
+                      <p className="font-semibold text-base-content tabular-nums sm:mt-0.5 sm:text-sm">
+                        {formatRupiah(paidAmount)}
+                      </p>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 sm:block sm:text-right">
+                      <span className="text-base-content/65">
+                        Sisa masuk utang
+                      </span>
+                      <p className="font-bold text-warning tabular-nums sm:mt-0.5 sm:text-sm">
+                        {formatRupiah(grandTotal - paidAmount)}
+                      </p>
+                    </div>
+                  </div>
+                )}
+            </div>
+          )}
+
+          {requiresCustomer && (
             <div className="space-y-3 rounded-box border border-warning/35 bg-warning/5 p-4">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-semibold text-base-content">
-                  Data Pembeli (Wajib untuk Utang)
+                  {paymentStatus === 'cicil'
+                    ? 'Data Pembeli (Wajib untuk Bayar Sebagian)'
+                    : 'Data Pembeli (Wajib untuk Utang)'}
                 </span>
                 <Button
                   type="button"
@@ -1206,9 +1326,11 @@ function SaleFormContent({ onClose }: SaleFormContentProps) {
               leftIcon={<CheckCircle2 className="size-4" aria-hidden="true" />}
               className="w-full sm:w-auto"
             >
-              {paymentStatus === 'utang'
-                ? 'Simpan sebagai Utang'
-                : 'Simpan Transaksi Lunas'}
+              {paymentStatus === 'cicil'
+                ? 'Simpan Bayar Sebagian'
+                : paymentStatus === 'utang'
+                  ? 'Simpan sebagai Utang'
+                  : 'Simpan Transaksi Lunas'}
             </Button>
           </div>
         </div>

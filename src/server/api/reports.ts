@@ -62,8 +62,8 @@ reportsApi.get('/summary', async (c) => {
           COUNT(*)::int AS transaction_count,
           COALESCE(SUM(s.total) FILTER (WHERE s.payment_status = 'lunas'), 0)::bigint AS paid_total,
           COUNT(*) FILTER (WHERE s.payment_status = 'lunas')::int AS paid_count,
-          COALESCE(SUM(s.total) FILTER (WHERE s.payment_status = 'utang'), 0)::bigint AS debt_total,
-          COUNT(*) FILTER (WHERE s.payment_status = 'utang')::int AS debt_count
+          COALESCE(SUM(s.total) FILTER (WHERE s.payment_status IN ('utang', 'cicil')), 0)::bigint AS debt_total,
+          COUNT(*) FILTER (WHERE s.payment_status IN ('utang', 'cicil'))::int AS debt_count
         FROM sales s
         WHERE s.sale_date >= ${range.start}
           AND s.sale_date < ${range.endExclusive}
@@ -86,7 +86,7 @@ reportsApi.get('/summary', async (c) => {
             s.customer_id,
             COALESCE(SUM(s.total), 0)::bigint AS total_debt
           FROM sales s
-          WHERE s.payment_status = 'utang' AND s.customer_id IS NOT NULL
+          WHERE s.payment_status IN ('utang', 'cicil') AND s.customer_id IS NOT NULL
           GROUP BY s.customer_id
         ),
         payments AS (

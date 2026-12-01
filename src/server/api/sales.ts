@@ -1,6 +1,7 @@
 import { and, asc, count, desc, eq, inArray, sql } from 'drizzle-orm'
 import { Hono } from 'hono'
 import * as v from 'valibot'
+import { formatRupiah } from '@/lib/format'
 import {
   calculateBaseQuantity,
   calculateLineSubtotal,
@@ -71,6 +72,7 @@ salesApi.get('/', async (c) => {
         id: schema.sales.id,
         saleDate: schema.sales.saleDate,
         total: schema.sales.total,
+        paidAmount: schema.sales.paidAmount,
         paymentStatus: schema.sales.paymentStatus,
         customerId: schema.sales.customerId,
         customerName: schema.customers.name,
@@ -154,16 +156,24 @@ salesApi.get('/', async (c) => {
   const total = Number(totalRows[0]?.total ?? 0)
 
   return c.json({
-    data: saleRows.map((row) => ({
-      id: row.id,
-      saleDate: row.saleDate.toISOString(),
-      total: row.total,
-      paymentStatus: row.paymentStatus,
-      customerId: row.customerId,
-      customerName: row.customerName ?? null,
-      createdByName: row.createdByName || row.createdByUsername,
-      items: itemsBySaleId.get(row.id) ?? [],
-    })),
+    data: saleRows.map((row) => {
+      const paidAmount =
+        row.paymentStatus === 'lunas' ? row.total : row.paidAmount
+      const remainingDebt =
+        row.paymentStatus === 'lunas' ? 0 : Math.max(0, row.total - paidAmount)
+      return {
+        id: row.id,
+        saleDate: row.saleDate.toISOString(),
+        total: row.total,
+        paidAmount,
+        remainingDebt,
+        paymentStatus: row.paymentStatus,
+        customerId: row.customerId,
+        customerName: row.customerName ?? null,
+        createdByName: row.createdByName || row.createdByUsername,
+        items: itemsBySaleId.get(row.id) ?? [],
+      }
+    }),
     total,
     page: query.halaman,
     pageSize: DEFAULT_PAGE_SIZE,
@@ -202,7 +212,8 @@ salesApi.post('/', async (c) => {
     )
   }
 
-  const { items, paymentStatus, customerId } = parsed.output
+  const { items, paymentStatus, customerId, paidAmount } = parsed.output
+  const requiresCustomer = paymentStatus === 'utang' || paymentStatus === 'cicil'
 
   // Gabungkan barang yang sama jika dikirim lebih dari sekali (pakai persepuluhan agar presisi)
   const quantityTenthsByProductId = new Map<string, number>()
@@ -220,12 +231,13 @@ salesApi.post('/', async (c) => {
     )
   }
 
-  if (paymentStatus === 'utang' && !isValidUuid(customerId)) {
+  if (requiresCustomer && !isValidUuid(customerId)) {
     return c.json(
       {
         message: 'Pembeli yang dipilih tidak valid.',
         fieldErrors: {
-          customerId: 'Pilih pembeli yang valid untuk transaksi utang.',
+          customerId:
+            'Pilih pembeli yang valid untuk transaksi utang atau bayar sebagian.',
         },
       },
       400,
@@ -238,7 +250,7 @@ salesApi.post('/', async (c) => {
 
   const result = await db.transaction(async (tx) => {
     let customerName: string | null = null
-    if (paymentStatus === 'utang') {
+    if (requiresCustomer) {
       const [customerRow] = await tx
         .select({
           id: schema.customers.id,
@@ -410,18 +422,52 @@ salesApi.post('/', async (c) => {
       }
     })
 
+    // Validasi nominal dibayar awal terhadap total harga asli dari database
+    let resolvedPaidAmount = 0
+    if (paymentStatus === 'lunas') {
+      resolvedPaidAmount = total
+    } else if (paymentStatus === 'cicil') {
+      if (
+        typeof paidAmount !== 'number' ||
+        !Number.isInteger(paidAmount) ||
+        paidAmount <= 0
+      ) {
+        const msg = 'Jumlah dibayar sekarang wajib lebih dari Rp 0.'
+        return {
+          ok: false as const,
+          status: 400 as const,
+          code: 'INVALID_PAID_AMOUNT',
+          message: msg,
+          fieldErrors: { paidAmount: msg },
+        }
+      }
+      if (paidAmount >= total) {
+        const msg = `Jumlah dibayar sebagian harus kurang dari total belanja (${formatRupiah(total)}). Pilih "Lunas" jika dibayar penuh.`
+        return {
+          ok: false as const,
+          status: 400 as const,
+          code: 'INVALID_PAID_AMOUNT',
+          message: msg,
+          fieldErrors: { paidAmount: msg },
+        }
+      }
+      resolvedPaidAmount = paidAmount
+    }
+
     const [createdSale] = await tx
       .insert(schema.sales)
       .values({
         total,
+        paidAmount: resolvedPaidAmount,
         paymentStatus,
-        customerId: paymentStatus === 'utang' ? customerId : null,
+        customerId: requiresCustomer ? customerId : null,
         createdBy: session.user.id,
       })
       .returning({
         id: schema.sales.id,
         saleDate: schema.sales.saleDate,
         total: schema.sales.total,
+        paidAmount: schema.sales.paidAmount,
         paymentStatus: schema.sales.paymentStatus,
       })
 
@@ -435,6 +481,17 @@ salesApi.post('/', async (c) => {
         unitPrice: item.unitPrice,
       })),
     )
+
+    // Catat pembayaran awal ke tabel debt_payments secara atomik agar sisa utang dihitung konsisten
+    if (paymentStatus === 'cicil' && resolvedPaidAmount > 0) {
+      await tx.insert(schema.debtPayments).values({
+        customerId,
+        saleId: createdSale.id,
+        amount: resolvedPaidAmount,
+        paymentDate: createdSale.saleDate,
+        createdBy: session.user.id,
+      })
+    }
 
     // Kurangi stok tiap NAMA BARANG dengan pengaman stock >= totalNeeded
     const now = new Date()
@@ -463,12 +520,19 @@ salesApi.post('/', async (c) => {
       }
     }
 
+    const remainingDebt =
+      createdSale.paymentStatus === 'lunas'
+        ? 0
+        : Math.max(0, createdSale.total - createdSale.paidAmount)
+
     return {
       ok: true as const,
       data: {
         id: createdSale.id,
         saleDate: createdSale.saleDate.toISOString(),
         total: createdSale.total,
+        paidAmount: createdSale.paidAmount,
+        remainingDebt,
         paymentStatus: createdSale.paymentStatus,
         customerName,
         itemsCount: preparedItems.length,

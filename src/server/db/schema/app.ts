@@ -31,6 +31,7 @@ export type ProductType = (typeof productTypeEnum.enumValues)[number]
 export const salePaymentStatusEnum = pgEnum('sale_payment_status', [
   'lunas',
   'utang',
+  'cicil',
 ])
 export type SalePaymentStatus = (typeof salePaymentStatusEnum.enumValues)[number]
 
@@ -157,6 +158,7 @@ export const sales = pgTable(
       .notNull()
       .defaultNow(),
     total: integer('total').notNull(),
+    paidAmount: integer('paid_amount').notNull().default(0),
     paymentStatus: salePaymentStatusEnum('payment_status').notNull(),
     customerId: uuid('customer_id').references(() => customers.id, {
       onDelete: 'restrict',
@@ -171,8 +173,12 @@ export const sales = pgTable(
   (table) => [
     check('sales_total_non_negative', sql`${table.total} >= 0`),
     check(
+      'sales_paid_amount_valid',
+      sql`${table.paidAmount} >= 0 AND ${table.paidAmount} <= ${table.total}`,
+    ),
+    check(
       'sales_debt_requires_customer',
-      sql`${table.paymentStatus} <> 'utang' OR ${table.customerId} IS NOT NULL`,
+      sql`${table.paymentStatus} = 'lunas' OR ${table.customerId} IS NOT NULL`,
     ),
     index('sales_sale_date_idx').on(table.saleDate),
     index('sales_customer_id_idx').on(table.customerId),
@@ -215,6 +221,9 @@ export const debtPayments = pgTable(
     customerId: uuid('customer_id')
       .notNull()
       .references(() => customers.id, { onDelete: 'restrict' }),
+    saleId: uuid('sale_id').references(() => sales.id, {
+      onDelete: 'set null',
+    }),
     amount: integer('amount').notNull(),
     paymentDate: timestamp('payment_date', { withTimezone: true })
       .notNull()
@@ -229,6 +238,7 @@ export const debtPayments = pgTable(
   (table) => [
     check('debt_payments_amount_positive', sql`${table.amount} > 0`),
     index('debt_payments_customer_id_idx').on(table.customerId),
+    index('debt_payments_sale_id_idx').on(table.saleId),
     index('debt_payments_payment_date_idx').on(table.paymentDate),
   ],
 )

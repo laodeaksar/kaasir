@@ -71,6 +71,8 @@ export interface ProductNameItem {
   stock: number
   lowStockThreshold: number | null
   productCount: number
+  activeProductCount: number
+  inactiveProductCount: number
   existingKarungSizes: Array<number>
   karungProducts: Array<ProductNameKarungVariant>
   createdAt: string
@@ -121,6 +123,7 @@ export const productsListQueryOptions = (params: ProductsListSearch) =>
       apiClient.get<ProductsListResponse>('/api/products', {
         q: params.q || undefined,
         halaman: params.halaman,
+        status: params.status !== 'semua' ? params.status : undefined,
         stok: params.stok !== 'semua' ? params.stok : undefined,
       }),
     placeholderData: keepPreviousData,
@@ -247,6 +250,28 @@ export function useRenameProductNameMutation() {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: productsKeys.all }),
         queryClient.invalidateQueries({ queryKey: stockEntriesKeys.all }),
+        queryClient.invalidateQueries({ queryKey: stockAlertsKeys.all }),
+      ])
+    },
+  })
+}
+
+export function useToggleProductNameStatusMutation() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: ({ id, isActive }: { id: string; isActive: boolean }) =>
+      apiClient.patch<{
+        data: {
+          id: string
+          name: string
+          isActive: boolean
+          updatedCount: number
+        }
+      }>(`/api/products/names/${id}/status`, { isActive }),
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: productsKeys.all }),
         queryClient.invalidateQueries({ queryKey: stockAlertsKeys.all }),
       ])
     },

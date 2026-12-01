@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react'
 import type { ComponentType } from 'react'
 import { Link, useRouterState } from '@tanstack/react-router'
 import {
@@ -148,6 +149,36 @@ function NavItemRow({
   )
 }
 
+// Helper murni untuk mengecek apakah guliran di sidebar akan merambat ke halaman utama
+function shouldBlockSidebarScroll(
+  container: HTMLElement,
+  target: EventTarget | null,
+  deltaY: number,
+): boolean {
+  const scrollArea = container.querySelector<HTMLElement>(
+    '[data-sidebar-scroll="true"]',
+  )
+  const targetNode = target instanceof Node ? target : null
+
+  if (!scrollArea || !targetNode || !scrollArea.contains(targetNode)) {
+    return true
+  }
+
+  const maxScroll = scrollArea.scrollHeight - scrollArea.clientHeight
+  if (maxScroll <= 0) {
+    return true
+  }
+
+  const isScrollingUp = deltaY < 0
+  const isScrollingDown = deltaY > 0
+  const atTop = scrollArea.scrollTop <= 0
+  const atBottom =
+    scrollArea.scrollTop + scrollArea.clientHeight >=
+    scrollArea.scrollHeight - 1
+
+  return (isScrollingUp && atTop) || (isScrollingDown && atBottom)
+}
+
 export function Sidebar({
   appName,
   user,
@@ -163,10 +194,144 @@ export function Sidebar({
     select: (state) => state.location.pathname,
   })
   const isDev = import.meta.env.DEV
+  const desktopAsideRef = useRef<HTMLElement | null>(null)
+  const mobileDrawerRef = useRef<HTMLDivElement | null>(null)
+
+  // Kunci gulir halaman utama saat laci sidebar HP terbuka & tutup dengan tombol Escape
+  useEffect(() => {
+    if (!open || typeof window === 'undefined') {
+      return
+    }
+
+    const desktopMediaQuery = window.matchMedia('(min-width: 1024px)')
+    if (desktopMediaQuery.matches) {
+      return
+    }
+
+    const html = document.documentElement
+    const body = document.body
+
+    const prevHtmlOverflow = html.style.overflow
+    const prevBodyOverflow = body.style.overflow
+    const prevHtmlOverscroll = html.style.overscrollBehavior
+    const prevBodyOverscroll = body.style.overscrollBehavior
+    const prevBodyPaddingRight = body.style.paddingRight
+
+    const scrollbarWidth = window.innerWidth - html.clientWidth
+    html.style.overflow = 'hidden'
+    body.style.overflow = 'hidden'
+    html.style.overscrollBehavior = 'none'
+    body.style.overscrollBehavior = 'none'
+    if (scrollbarWidth > 0) {
+      body.style.paddingRight = `${scrollbarWidth}px`
+    }
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        onClose()
+      }
+    }
+
+    const handleMediaChange = (event: MediaQueryListEvent) => {
+      if (event.matches) {
+        onClose()
+      }
+    }
+
+    window.addEventListener('keydown', handleKeyDown)
+    desktopMediaQuery.addEventListener('change', handleMediaChange)
+
+    return () => {
+      html.style.overflow = prevHtmlOverflow
+      body.style.overflow = prevBodyOverflow
+      html.style.overscrollBehavior = prevHtmlOverscroll
+      body.style.overscrollBehavior = prevBodyOverscroll
+      body.style.paddingRight = prevBodyPaddingRight
+      window.removeEventListener('keydown', handleKeyDown)
+      desktopMediaQuery.removeEventListener('change', handleMediaChange)
+    }
+  }, [open, onClose])
+
+  // Cegah rambatan gulir roda mouse/touchpad dari sidebar desktop ke halaman utama
+  useEffect(() => {
+    const aside = desktopAsideRef.current
+    if (!aside) {
+      return
+    }
+
+    const handleWheel = (event: WheelEvent) => {
+      if (event.ctrlKey || event.deltaY === 0) {
+        return
+      }
+      if (shouldBlockSidebarScroll(aside, event.target, event.deltaY)) {
+        event.preventDefault()
+      }
+    }
+
+    aside.addEventListener('wheel', handleWheel, { passive: false })
+    return () => {
+      aside.removeEventListener('wheel', handleWheel)
+    }
+  }, [])
+
+  // Cegah rambatan gulir sentuh & roda mouse pada laci sidebar HP (termasuk iOS Safari)
+  useEffect(() => {
+    if (!open) {
+      return
+    }
+
+    const drawer = mobileDrawerRef.current
+    if (!drawer) {
+      return
+    }
+
+    let lastTouchY = 0
+
+    const handleWheel = (event: WheelEvent) => {
+      if (event.ctrlKey || event.deltaY === 0) {
+        return
+      }
+      if (shouldBlockSidebarScroll(drawer, event.target, event.deltaY)) {
+        event.preventDefault()
+      }
+    }
+
+    const handleTouchStart = (event: TouchEvent) => {
+      if (event.touches.length === 1) {
+        lastTouchY = event.touches[0].clientY
+      }
+    }
+
+    const handleTouchMove = (event: TouchEvent) => {
+      if (event.touches.length !== 1) {
+        return
+      }
+      const currentY = event.touches[0].clientY
+      const deltaY = lastTouchY - currentY
+      lastTouchY = currentY
+
+      if (deltaY === 0) {
+        return
+      }
+      if (shouldBlockSidebarScroll(drawer, event.target, deltaY)) {
+        event.preventDefault()
+      }
+    }
+
+    drawer.addEventListener('wheel', handleWheel, { passive: false })
+    drawer.addEventListener('touchstart', handleTouchStart, { passive: true })
+    drawer.addEventListener('touchmove', handleTouchMove, { passive: false })
+
+    return () => {
+      drawer.removeEventListener('wheel', handleWheel)
+      drawer.removeEventListener('touchstart', handleTouchStart)
+      drawer.removeEventListener('touchmove', handleTouchMove)
+    }
+  }, [open])
 
   const sidebarContent = (
-    <div className="flex h-full flex-col bg-base-100 border-r border-base-300">
-      <div className="flex h-16 items-center justify-between gap-2 border-b border-base-300 px-4">
+    <div className="flex h-full min-h-0 flex-col bg-base-100 border-r border-base-300 overscroll-contain">
+      <div className="flex h-16 shrink-0 items-center justify-between gap-2 border-b border-base-300 px-4">
         <Link
           to="/"
           onClick={onClose}
@@ -189,8 +354,9 @@ export function Sidebar({
       </div>
 
       <nav
+        data-sidebar-scroll="true"
         aria-label="Navigasi utama"
-        className="flex-1 overflow-y-auto px-3 py-4 space-y-6"
+        className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain touch-pan-y px-3 py-4 space-y-6"
       >
         <div className="space-y-1">
           <p className="px-3 pb-1 text-xs font-semibold text-base-content/50">
@@ -243,7 +409,7 @@ export function Sidebar({
         )}
       </nav>
 
-      <div className="border-t border-base-300 p-3 space-y-2">
+      <div className="shrink-0 border-t border-base-300 p-3 space-y-2">
         {user && (
           <div className="px-2 py-1 text-xs text-base-content/70">
             <p className="font-semibold text-base-content truncate">{user.name}</p>
@@ -290,18 +456,27 @@ export function Sidebar({
 
   return (
     <>
-      <aside className="hidden lg:fixed lg:inset-y-0 lg:left-0 lg:z-40 lg:block lg:w-64">
+      <aside
+        ref={desktopAsideRef}
+        className="hidden lg:fixed lg:inset-y-0 lg:left-0 lg:z-40 lg:block lg:h-dvh lg:w-64 overscroll-contain"
+      >
         {sidebarContent}
       </aside>
 
       {open && (
-        <div className="fixed inset-0 z-50 lg:hidden" role="dialog" aria-modal="true">
+        <div
+          ref={mobileDrawerRef}
+          className="fixed inset-0 z-50 overscroll-none lg:hidden"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Menu navigasi"
+        >
           <div
-            className="fixed inset-0 bg-neutral/40"
+            className="fixed inset-0 bg-neutral/40 touch-none overscroll-none"
             onClick={onClose}
             aria-hidden="true"
           />
-          <aside className="fixed inset-y-0 left-0 w-72 max-w-[85vw] shadow-xl">
+          <aside className="fixed inset-y-0 left-0 h-dvh w-72 max-w-[85vw] overscroll-contain shadow-xl">
             {sidebarContent}
           </aside>
         </div>

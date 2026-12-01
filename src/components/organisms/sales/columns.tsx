@@ -5,6 +5,7 @@ import {
   createDataTableColumnHelper,
 } from '@/components/organisms/data-table'
 import type { DataTableColumnDef } from '@/components/organisms/data-table'
+import { formatRupiah } from '@/lib/format'
 import { formatQuantity } from '@/lib/products'
 import type { SaleHistoryItem } from '@/queries/sales'
 
@@ -76,12 +77,23 @@ export function createSaleHistoryColumns(): Array<
       cell: (info) => {
         const sale = info.row.original
         return (
-          <div className="flex flex-wrap items-center gap-1.5">
-            <StatusBadgeCell status={sale.paymentStatus} />
-            {sale.paymentStatus === 'utang' && sale.customerName && (
-              <span className="text-xs font-medium text-base-content/75">
-                {sale.customerName}
-              </span>
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <StatusBadgeCell status={sale.paymentStatus} />
+              {sale.paymentStatus !== 'lunas' && sale.customerName && (
+                <span className="text-xs font-medium text-base-content/75">
+                  {sale.customerName}
+                </span>
+              )}
+            </div>
+            {sale.paymentStatus === 'cicil' && (
+              <div className="text-xs leading-snug text-base-content/70 tabular-nums">
+                <span>Dibayar awal: {formatRupiah(sale.paidAmount)}</span>
+                <span className="mx-1 text-base-content/40">·</span>
+                <span className="font-medium text-warning">
+                  Sisa utang: {formatRupiah(sale.remainingDebt)}
+                </span>
+              </div>
             )}
           </div>
         )

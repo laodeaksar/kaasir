@@ -8,6 +8,8 @@ import {
 import { apiClient } from '@/lib/api-client'
 import type { BaseUnit, ProductType } from '@/lib/products'
 import type { DebtStatusFilter } from '@/validators/debts'
+import type { PaymentStatus } from '@/validators/sales'
+import { reportsKeys } from './reports'
 
 export const debtsKeys = {
   all: ['debts'] as const,
@@ -68,6 +70,8 @@ export interface DebtSaleRecord {
   id: string
   saleDate: string
   total: number
+  paidAmount: number
+  paymentStatus: PaymentStatus
   createdByName: string
   items: Array<DebtSaleItemDetail>
 }
@@ -77,6 +81,7 @@ export interface DebtPaymentRecord {
   amount: number
   paymentDate: string
   createdByName: string
+  isInitialPayment: boolean
 }
 
 export interface CustomerDebtDetail {
@@ -177,7 +182,10 @@ export function useCreateDebtPaymentMutation() {
         { amount: payload.amount },
       ),
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: debtsKeys.all })
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: debtsKeys.all }),
+        queryClient.invalidateQueries({ queryKey: reportsKeys.all }),
+      ])
     },
   })
 }

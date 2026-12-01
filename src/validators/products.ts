@@ -34,6 +34,30 @@ export const PRODUCT_TYPE_OPTIONS: ReadonlyArray<{
   label: PRODUCT_TYPE_LABELS[type],
 }))
 
+export const PRODUCT_STATUS_FILTER_VALUES = [
+  'semua',
+  'aktif',
+  'nonaktif',
+] as const
+export type ProductStatusFilter = (typeof PRODUCT_STATUS_FILTER_VALUES)[number]
+
+export const productStatusFilterSchema = v.optional(
+  v.fallback(
+    v.pipe(
+      v.unknown(),
+      v.transform((val) => {
+        if (typeof val !== 'string') return 'semua'
+        const trimmed = val.trim().toLowerCase()
+        if (trimmed === 'aktif' || trimmed === 'nonaktif') return trimmed
+        return 'semua'
+      }),
+      v.picklist(PRODUCT_STATUS_FILTER_VALUES),
+    ),
+    'semua',
+  ),
+  'semua',
+)
+
 export const productStockFilterSchema = v.optional(
   v.fallback(
     v.pipe(
@@ -51,11 +75,13 @@ export const productStockFilterSchema = v.optional(
 )
 
 export const productsListSearchSchema = createListSearchSchema({
+  status: productStatusFilterSchema,
   stok: productStockFilterSchema,
 })
 export type ProductsListSearch = v.InferOutput<typeof productsListSearchSchema>
 
 export const productsRouteSearchSchema = createListSearchSchema({
+  status: productStatusFilterSchema,
   stok: productStockFilterSchema,
   aksi: aksiSearchSchema,
   id: itemIdSearchSchema,

@@ -114,17 +114,17 @@ export function createProductColumns({
       cell: (info) => {
         const product = info.row.original
         return (
-          <RowActionsCell>
+          <RowActionsCell className="flex-wrap">
             <Button
               type="button"
               variant="ghost"
               size="sm"
               onClick={() => onEdit(product)}
               aria-label={`Ubah ${product.label}`}
-              className="min-h-9 px-2.5"
+              className="min-h-10 gap-1.5 px-2.5"
             >
               <Pencil className="size-4 shrink-0" aria-hidden="true" />
-              <span className="hidden sm:inline">Ubah</span>
+              <span>Ubah</span>
             </Button>
             <Button
               type="button"
@@ -138,14 +138,12 @@ export function createProductColumns({
               }
               className={
                 product.isActive
-                  ? 'min-h-9 px-2.5 text-warning hover:bg-warning/10'
-                  : 'min-h-9 px-2.5 text-success hover:bg-success/10'
+                  ? 'min-h-10 gap-1.5 px-2.5 text-warning hover:bg-warning/10'
+                  : 'min-h-10 gap-1.5 px-2.5 text-success hover:bg-success/10'
               }
             >
               <Power className="size-4 shrink-0" aria-hidden="true" />
-              <span className="hidden sm:inline">
-                {product.isActive ? 'Nonaktifkan' : 'Aktifkan'}
-              </span>
+              <span>{product.isActive ? 'Nonaktifkan' : 'Aktifkan'}</span>
             </Button>
             {!product.hasHistory && (
               <Button
@@ -154,10 +152,10 @@ export function createProductColumns({
                 size="sm"
                 onClick={() => onDelete(product)}
                 aria-label={`Hapus ${product.label}`}
-                className="min-h-9 px-2.5 text-error hover:bg-error/10"
+                className="min-h-10 gap-1.5 px-2.5 text-error hover:bg-error/10"
               >
                 <Trash2 className="size-4 shrink-0" aria-hidden="true" />
-                <span className="hidden sm:inline">Hapus</span>
+                <span>Hapus</span>
               </Button>
             )}
           </RowActionsCell>

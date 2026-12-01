@@ -2,7 +2,7 @@ import * as v from 'valibot'
 import { hasAtMostOneDecimal } from '@/lib/products'
 import { aksiSearchSchema, kembaliSearchSchema } from './search'
 
-export const PAYMENT_STATUSES = ['lunas', 'utang'] as const
+export const PAYMENT_STATUSES = ['lunas', 'cicil', 'utang'] as const
 export type PaymentStatus = (typeof PAYMENT_STATUSES)[number]
 
 const pageOnlySchema = v.optional(
@@ -56,17 +56,38 @@ export const createSaleSchema = v.pipe(
     ),
     paymentStatus: v.picklist(
       PAYMENT_STATUSES,
-      'Pilih cara bayar Lunas atau Utang',
+      'Pilih cara bayar Lunas, Bayar Sebagian, atau Utang',
     ),
     customerId: v.pipe(v.string(), v.trim()),
+    paidAmount: v.optional(
+      v.nullable(
+        v.pipe(
+          v.number('Jumlah dibayar harus berupa angka rupiah'),
+          v.integer('Jumlah dibayar harus bilangan bulat rupiah'),
+          v.minValue(0, 'Jumlah dibayar tidak boleh negatif'),
+        ),
+      ),
+      null,
+    ),
   }),
   v.forward(
     v.check(
       (input) =>
-        input.paymentStatus !== 'utang' || input.customerId.length > 0,
-      'Nama pembeli wajib dipilih untuk transaksi utang',
+        input.paymentStatus === 'lunas' || input.customerId.length > 0,
+      'Nama pembeli wajib dipilih untuk transaksi utang atau bayar sebagian',
     ),
     ['customerId'],
+  ),
+  v.forward(
+    v.check(
+      (input) =>
+        input.paymentStatus !== 'cicil' ||
+        (typeof input.paidAmount === 'number' &&
+          Number.isInteger(input.paidAmount) &&
+          input.paidAmount > 0),
+      'Jumlah dibayar sekarang wajib diisi lebih dari Rp 0',
+    ),
+    ['paidAmount'],
   ),
 )
 

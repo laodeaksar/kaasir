@@ -45,6 +45,7 @@ export type StatusBadgePreset =
   | 'aktif'
   | 'nonaktif'
   | 'lunas'
+  | 'cicil'
   | 'utang'
   | 'belum_lunas'
 
@@ -55,6 +56,7 @@ const statusPresetMap: Record<
   aktif: { label: 'Aktif', tone: 'success' },
   nonaktif: { label: 'Nonaktif', tone: 'neutral' },
   lunas: { label: 'Lunas', tone: 'success' },
+  cicil: { label: 'Bayar Sebagian', tone: 'info' },
   utang: { label: 'Utang', tone: 'warning' },
   belum_lunas: { label: 'Belum Lunas', tone: 'warning' },
 }

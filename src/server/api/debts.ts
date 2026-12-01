@@ -96,7 +96,7 @@ debtsApi.get('/', async (c) => {
         COUNT(*)::int AS debt_sales_count,
         MAX(s.sale_date) AS last_sale_date
       FROM sales s
-      WHERE s.payment_status = 'utang' AND s.customer_id IS NOT NULL
+      WHERE s.payment_status IN ('utang', 'cicil') AND s.customer_id IS NOT NULL
       GROUP BY s.customer_id
     ),
     payments AS (
@@ -218,7 +218,7 @@ debtsApi.get('/unpaid-options', async (c) => {
         s.customer_id,
         COALESCE(SUM(s.total), 0)::bigint AS total_debt
       FROM sales s
-      WHERE s.payment_status = 'utang' AND s.customer_id IS NOT NULL
+      WHERE s.payment_status IN ('utang', 'cicil') AND s.customer_id IS NOT NULL
       GROUP BY s.customer_id
     ),
     payments AS (
@@ -289,6 +289,8 @@ debtsApi.get('/:customerId', async (c) => {
         id: schema.sales.id,
         saleDate: schema.sales.saleDate,
         total: schema.sales.total,
+        paidAmount: schema.sales.paidAmount,
+        paymentStatus: schema.sales.paymentStatus,
         createdByName: schema.user.name,
         createdByUsername: schema.user.username,
       })
@@ -297,13 +299,14 @@ debtsApi.get('/:customerId', async (c) => {
       .where(
         and(
           eq(schema.sales.customerId, customerId),
-          eq(schema.sales.paymentStatus, 'utang'),
+          inArray(schema.sales.paymentStatus, ['utang', 'cicil']),
         ),
       )
       .orderBy(desc(schema.sales.saleDate), desc(schema.sales.createdAt)),
     db
       .select({
         id: schema.debtPayments.id,
+        saleId: schema.debtPayments.saleId,
         amount: schema.debtPayments.amount,
         paymentDate: schema.debtPayments.paymentDate,
         createdByName: schema.user.name,
@@ -398,6 +401,8 @@ debtsApi.get('/:customerId', async (c) => {
         id: sale.id,
         saleDate: sale.saleDate.toISOString(),
         total: sale.total,
+        paidAmount: sale.paidAmount,
+        paymentStatus: sale.paymentStatus,
         createdByName: sale.createdByName || sale.createdByUsername,
         items: itemsBySaleId.get(sale.id) ?? [],
       })),
@@ -405,6 +410,7 @@ debtsApi.get('/:customerId', async (c) => {
         id: payment.id,
         amount: payment.amount,
         paymentDate: payment.paymentDate.toISOString(),
+        isInitialPayment: Boolean(payment.saleId),
         createdByName: payment.createdByName || payment.createdByUsername,
       })),
     },
@@ -473,7 +479,7 @@ debtsApi.post('/:customerId/payments', async (c) => {
         .where(
           and(
             eq(schema.sales.customerId, customerId),
-            eq(schema.sales.paymentStatus, 'utang'),
+            inArray(schema.sales.paymentStatus, ['utang', 'cicil']),
           ),
         ),
       tx
