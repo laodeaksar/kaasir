@@ -1,13 +1,16 @@
 import { Pencil, Power, Trash2 } from 'lucide-react'
 import { Badge } from '@/components/atoms/Badge'
-import { Button } from '@/components/atoms/Button'
 import {
   RowActionsCell,
+  RowActionsDropdown,
   RupiahCell,
   StatusBadgeCell,
   createDataTableColumnHelper,
 } from '@/components/organisms/data-table'
-import type { DataTableColumnDef } from '@/components/organisms/data-table'
+import type {
+  DataTableColumnDef,
+  RowActionDropdownItem,
+} from '@/components/organisms/data-table'
 import { formatQuantity } from '@/lib/products'
 import type { ProductItem } from '@/queries/products'
 
@@ -113,51 +116,40 @@ export function createProductColumns({
       },
       cell: (info) => {
         const product = info.row.original
+        const actionItems: Array<RowActionDropdownItem> = [
+          {
+            id: 'edit',
+            label: 'Ubah',
+            icon: <Pencil className="size-4" />,
+            tone: 'default',
+            onSelect: () => onEdit(product),
+          },
+          {
+            id: 'toggle-status',
+            label: product.isActive ? 'Nonaktifkan' : 'Aktifkan',
+            icon: <Power className="size-4" />,
+            tone: product.isActive ? 'warning' : 'success',
+            onSelect: () => onToggleStatus(product),
+          },
+        ]
+
+        if (!product.hasHistory) {
+          actionItems.push({
+            id: 'delete',
+            label: 'Hapus',
+            icon: <Trash2 className="size-4" />,
+            tone: 'danger',
+            dividerBefore: true,
+            onSelect: () => onDelete(product),
+          })
+        }
+
         return (
-          <RowActionsCell className="flex-wrap">
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => onEdit(product)}
-              aria-label={`Ubah ${product.label}`}
-              className="min-h-10 gap-1.5 px-2.5"
-            >
-              <Pencil className="size-4 shrink-0" aria-hidden="true" />
-              <span>Ubah</span>
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => onToggleStatus(product)}
-              aria-label={
-                product.isActive
-                  ? `Nonaktifkan ${product.label}`
-                  : `Aktifkan ${product.label}`
-              }
-              className={
-                product.isActive
-                  ? 'min-h-10 gap-1.5 px-2.5 text-warning hover:bg-warning/10'
-                  : 'min-h-10 gap-1.5 px-2.5 text-success hover:bg-success/10'
-              }
-            >
-              <Power className="size-4 shrink-0" aria-hidden="true" />
-              <span>{product.isActive ? 'Nonaktifkan' : 'Aktifkan'}</span>
-            </Button>
-            {!product.hasHistory && (
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={() => onDelete(product)}
-                aria-label={`Hapus ${product.label}`}
-                className="min-h-10 gap-1.5 px-2.5 text-error hover:bg-error/10"
-              >
-                <Trash2 className="size-4 shrink-0" aria-hidden="true" />
-                <span>Hapus</span>
-              </Button>
-            )}
+          <RowActionsCell>
+            <RowActionsDropdown
+              ariaLabel={`Aksi untuk ${product.label}`}
+              items={actionItems}
+            />
           </RowActionsCell>
         )
       },

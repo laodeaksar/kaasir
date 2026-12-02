@@ -32,6 +32,12 @@ export type {
   StatusBadgeCellProps,
   StatusBadgePreset,
 } from './cells'
+export { RowActionsDropdown } from './RowActionsDropdown'
+export type {
+  RowActionDropdownItem,
+  RowActionItemTone,
+  RowActionsDropdownProps,
+} from './RowActionsDropdown'
 export { createDataTableColumnHelper, dataTableFeatures } from './types'
 export type {
   DataTableColumnDef,

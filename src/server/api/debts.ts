@@ -1,9 +1,10 @@
-import { and, desc, eq, inArray, sql } from 'drizzle-orm'
+import { and, desc, eq, inArray, ne, sql } from 'drizzle-orm'
 import { Hono } from 'hono'
 import * as v from 'valibot'
 import { formatRupiah } from '@/lib/format'
 import { calculateLineSubtotal, formatProductLabel } from '@/lib/products'
 import { getDb, isDatabaseConfigured } from '@/server/db'
+import { extractQueryRows, isUndefinedColumnError } from '@/server/db/errors'
 import * as schema from '@/server/db/schema'
 import {
   createDebtPaymentSchema,
@@ -96,7 +97,7 @@ debtsApi.get('/', async (c) => {
         COUNT(*)::int AS debt_sales_count,
         MAX(s.sale_date) AS last_sale_date
       FROM sales s
-      WHERE s.payment_status IN ('utang', 'cicil') AND s.customer_id IS NOT NULL
+      WHERE s.payment_status <> 'lunas' AND s.customer_id IS NOT NULL
       GROUP BY s.customer_id
     ),
     payments AS (
@@ -166,14 +167,12 @@ debtsApi.get('/', async (c) => {
     `),
   ])
 
-  const rows = listResult as unknown as ReadonlyArray<AggregatedDebtRow>
-  const countRow = (countResult as unknown as ReadonlyArray<{ total: string | number }>)[0]
-  const summaryRow = (
-    summaryResult as unknown as ReadonlyArray<{
-      unpaid_customers_count: string | number
-      total_remaining_debt: string | number
-    }>
-  )[0]
+  const rows = extractQueryRows<AggregatedDebtRow>(listResult)
+  const countRow = extractQueryRows<{ total: string | number }>(countResult)[0]
+  const summaryRow = extractQueryRows<{
+    unpaid_customers_count: string | number
+    total_remaining_debt: string | number
+  }>(summaryResult)[0]
 
   const total = Number(countRow?.total ?? 0)
 
@@ -218,7 +217,7 @@ debtsApi.get('/unpaid-options', async (c) => {
         s.customer_id,
         COALESCE(SUM(s.total), 0)::bigint AS total_debt
       FROM sales s
-      WHERE s.payment_status IN ('utang', 'cicil') AND s.customer_id IS NOT NULL
+      WHERE s.payment_status <> 'lunas' AND s.customer_id IS NOT NULL
       GROUP BY s.customer_id
     ),
     payments AS (
@@ -240,12 +239,12 @@ debtsApi.get('/unpaid-options', async (c) => {
     ORDER BY c.name ASC
   `)
 
-  const rows = result as unknown as ReadonlyArray<{
+  const rows = extractQueryRows<{
     customer_id: string
     customer_name: string
     customer_phone: string | null
     remaining_debt: string | number
-  }>
+  }>(result)
 
   return c.json({
     data: rows.map((row) => ({
@@ -283,43 +282,104 @@ debtsApi.get('/:customerId', async (c) => {
     return c.json({ message: 'Data pembeli tidak ditemukan.' }, 404)
   }
 
-  const [saleRows, paymentRows] = await Promise.all([
-    db
-      .select({
-        id: schema.sales.id,
-        saleDate: schema.sales.saleDate,
-        total: schema.sales.total,
-        paidAmount: schema.sales.paidAmount,
-        paymentStatus: schema.sales.paymentStatus,
-        createdByName: schema.user.name,
-        createdByUsername: schema.user.username,
-      })
-      .from(schema.sales)
-      .innerJoin(schema.user, eq(schema.sales.createdBy, schema.user.id))
-      .where(
-        and(
-          eq(schema.sales.customerId, customerId),
-          inArray(schema.sales.paymentStatus, ['utang', 'cicil']),
+  let saleRows: Array<{
+    id: string
+    saleDate: Date
+    total: number
+    paidAmount: number
+    paymentStatus: schema.SalePaymentStatus
+    createdByName: string
+    createdByUsername: string
+  }>
+  let paymentRows: Array<{
+    id: string
+    saleId: string | null
+    amount: number
+    paymentDate: Date
+    createdByName: string
+    createdByUsername: string
+  }>
+
+  try {
+    ;[saleRows, paymentRows] = await Promise.all([
+      db
+        .select({
+          id: schema.sales.id,
+          saleDate: schema.sales.saleDate,
+          total: schema.sales.total,
+          paidAmount: schema.sales.paidAmount,
+          paymentStatus: schema.sales.paymentStatus,
+          createdByName: schema.user.name,
+          createdByUsername: schema.user.username,
+        })
+        .from(schema.sales)
+        .innerJoin(schema.user, eq(schema.sales.createdBy, schema.user.id))
+        .where(
+          and(
+            eq(schema.sales.customerId, customerId),
+            ne(schema.sales.paymentStatus, 'lunas'),
+          ),
+        )
+        .orderBy(desc(schema.sales.saleDate), desc(schema.sales.createdAt)),
+      db
+        .select({
+          id: schema.debtPayments.id,
+          saleId: schema.debtPayments.saleId,
+          amount: schema.debtPayments.amount,
+          paymentDate: schema.debtPayments.paymentDate,
+          createdByName: schema.user.name,
+          createdByUsername: schema.user.username,
+        })
+        .from(schema.debtPayments)
+        .innerJoin(schema.user, eq(schema.debtPayments.createdBy, schema.user.id))
+        .where(eq(schema.debtPayments.customerId, customerId))
+        .orderBy(
+          desc(schema.debtPayments.paymentDate),
+          desc(schema.debtPayments.createdAt),
         ),
-      )
-      .orderBy(desc(schema.sales.saleDate), desc(schema.sales.createdAt)),
-    db
-      .select({
-        id: schema.debtPayments.id,
-        saleId: schema.debtPayments.saleId,
-        amount: schema.debtPayments.amount,
-        paymentDate: schema.debtPayments.paymentDate,
-        createdByName: schema.user.name,
-        createdByUsername: schema.user.username,
-      })
-      .from(schema.debtPayments)
-      .innerJoin(schema.user, eq(schema.debtPayments.createdBy, schema.user.id))
-      .where(eq(schema.debtPayments.customerId, customerId))
-      .orderBy(
-        desc(schema.debtPayments.paymentDate),
-        desc(schema.debtPayments.createdAt),
-      ),
-  ])
+    ])
+  } catch (error) {
+    if (!isUndefinedColumnError(error)) {
+      throw error
+    }
+    const [legacySaleRows, legacyPaymentRows] = await Promise.all([
+      db
+        .select({
+          id: schema.sales.id,
+          saleDate: schema.sales.saleDate,
+          total: schema.sales.total,
+          paymentStatus: schema.sales.paymentStatus,
+          createdByName: schema.user.name,
+          createdByUsername: schema.user.username,
+        })
+        .from(schema.sales)
+        .innerJoin(schema.user, eq(schema.sales.createdBy, schema.user.id))
+        .where(
+          and(
+            eq(schema.sales.customerId, customerId),
+            ne(schema.sales.paymentStatus, 'lunas'),
+          ),
+        )
+        .orderBy(desc(schema.sales.saleDate), desc(schema.sales.createdAt)),
+      db
+        .select({
+          id: schema.debtPayments.id,
+          amount: schema.debtPayments.amount,
+          paymentDate: schema.debtPayments.paymentDate,
+          createdByName: schema.user.name,
+          createdByUsername: schema.user.username,
+        })
+        .from(schema.debtPayments)
+        .innerJoin(schema.user, eq(schema.debtPayments.createdBy, schema.user.id))
+        .where(eq(schema.debtPayments.customerId, customerId))
+        .orderBy(
+          desc(schema.debtPayments.paymentDate),
+          desc(schema.debtPayments.createdAt),
+        ),
+    ])
+    saleRows = legacySaleRows.map((row) => ({ ...row, paidAmount: 0 }))
+    paymentRows = legacyPaymentRows.map((row) => ({ ...row, saleId: null }))
+  }
 
   const saleIds = saleRows.map((row) => row.id)
   const itemsBySaleId = new Map<
@@ -479,7 +539,7 @@ debtsApi.post('/:customerId/payments', async (c) => {
         .where(
           and(
             eq(schema.sales.customerId, customerId),
-            inArray(schema.sales.paymentStatus, ['utang', 'cicil']),
+            ne(schema.sales.paymentStatus, 'lunas'),
           ),
         ),
       tx

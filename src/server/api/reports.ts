@@ -11,6 +11,7 @@ import {
   getWitaMonthRange,
 } from '@/lib/wita'
 import { getDb, isDatabaseConfigured } from '@/server/db'
+import { extractQueryRows } from '@/server/db/errors'
 import * as schema from '@/server/db/schema'
 import { reportPeriodSchema, reportsSearchSchema } from '@/validators/reports'
 import { DEFAULT_PAGE_SIZE } from '@/validators/search'
@@ -52,6 +53,8 @@ reportsApi.get('/summary', async (c) => {
       : getWitaDayRange(period.tanggal)
 
   const db = getDb()
+  const startIso = range.start.toISOString()
+  const endExclusiveIso = range.endExclusive.toISOString()
 
   const [salesAggResult, paymentsAggResult, currentDebtResult, stockInAggResult, dailySeriesResult] =
     await Promise.all([
@@ -62,11 +65,11 @@ reportsApi.get('/summary', async (c) => {
           COUNT(*)::int AS transaction_count,
           COALESCE(SUM(s.total) FILTER (WHERE s.payment_status = 'lunas'), 0)::bigint AS paid_total,
           COUNT(*) FILTER (WHERE s.payment_status = 'lunas')::int AS paid_count,
-          COALESCE(SUM(s.total) FILTER (WHERE s.payment_status IN ('utang', 'cicil')), 0)::bigint AS debt_total,
-          COUNT(*) FILTER (WHERE s.payment_status IN ('utang', 'cicil'))::int AS debt_count
+          COALESCE(SUM(s.total) FILTER (WHERE s.payment_status <> 'lunas'), 0)::bigint AS debt_total,
+          COUNT(*) FILTER (WHERE s.payment_status <> 'lunas')::int AS debt_count
         FROM sales s
-        WHERE s.sale_date >= ${range.start}
-          AND s.sale_date < ${range.endExclusive}
+        WHERE s.sale_date >= ${startIso}::timestamptz
+          AND s.sale_date < ${endExclusiveIso}::timestamptz
       `),
 
       // 2. Pembayaran utang yang diterima pada periode terpilih (WITA)
@@ -75,8 +78,8 @@ reportsApi.get('/summary', async (c) => {
           COALESCE(SUM(dp.amount), 0)::bigint AS payments_received,
           COUNT(*)::int AS payments_count
         FROM debt_payments dp
-        WHERE dp.payment_date >= ${range.start}
-          AND dp.payment_date < ${range.endExclusive}
+        WHERE dp.payment_date >= ${startIso}::timestamptz
+          AND dp.payment_date < ${endExclusiveIso}::timestamptz
       `),
 
       // 3. Total sisa utang saat ini (sepanjang waktu, dihitung dari catatan)
@@ -86,7 +89,7 @@ reportsApi.get('/summary', async (c) => {
             s.customer_id,
             COALESCE(SUM(s.total), 0)::bigint AS total_debt
           FROM sales s
-          WHERE s.payment_status IN ('utang', 'cicil') AND s.customer_id IS NOT NULL
+          WHERE s.payment_status <> 'lunas' AND s.customer_id IS NOT NULL
           GROUP BY s.customer_id
         ),
         payments AS (
@@ -126,45 +129,37 @@ reportsApi.get('/summary', async (c) => {
               COALESCE(SUM(s.total), 0)::bigint AS total_sales,
               COUNT(*)::int AS transaction_count
             FROM sales s
-            WHERE s.sale_date >= ${range.start}
-              AND s.sale_date < ${range.endExclusive}
-            GROUP BY day_key
-            ORDER BY day_key ASC
+            WHERE s.sale_date >= ${startIso}::timestamptz
+              AND s.sale_date < ${endExclusiveIso}::timestamptz
+            GROUP BY 1
+            ORDER BY 1 ASC
           `)
         : Promise.resolve([]),
     ])
 
-  const salesRow = (
-    salesAggResult as unknown as ReadonlyArray<{
-      total_sales: string | number
-      transaction_count: string | number
-      paid_total: string | number
-      paid_count: string | number
-      debt_total: string | number
-      debt_count: string | number
-    }>
-  )[0]
+  const salesRow = extractQueryRows<{
+    total_sales: string | number
+    transaction_count: string | number
+    paid_total: string | number
+    paid_count: string | number
+    debt_total: string | number
+    debt_count: string | number
+  }>(salesAggResult)[0]
 
-  const paymentRow = (
-    paymentsAggResult as unknown as ReadonlyArray<{
-      payments_received: string | number
-      payments_count: string | number
-    }>
-  )[0]
+  const paymentRow = extractQueryRows<{
+    payments_received: string | number
+    payments_count: string | number
+  }>(paymentsAggResult)[0]
 
-  const currentDebtRow = (
-    currentDebtResult as unknown as ReadonlyArray<{
-      unpaid_customers_count: string | number
-      current_remaining_debt: string | number
-    }>
-  )[0]
+  const currentDebtRow = extractQueryRows<{
+    unpaid_customers_count: string | number
+    current_remaining_debt: string | number
+  }>(currentDebtResult)[0]
 
-  const stockInRow = (
-    stockInAggResult as unknown as ReadonlyArray<{
-      entry_count: string | number
-      unique_products_count: string | number
-    }>
-  )[0]
+  const stockInRow = extractQueryRows<{
+    entry_count: string | number
+    unique_products_count: string | number
+  }>(stockInAggResult)[0]
 
   let dailySalesSeries: Array<{
     dateKey: string
@@ -174,11 +169,11 @@ reportsApi.get('/summary', async (c) => {
   }> = []
 
   if (period.jenis === 'bulanan') {
-    const rawDaily = dailySeriesResult as unknown as ReadonlyArray<{
+    const rawDaily = extractQueryRows<{
       day_key: string
       total_sales: string | number
       transaction_count: string | number
-    }>
+    }>(dailySeriesResult)
     const dailyMap = new Map(
       rawDaily.map((item) => [
         item.day_key,
@@ -261,6 +256,8 @@ reportsApi.get('/details', async (c) => {
       : getWitaDayRange(query.tanggal)
 
   const db = getDb()
+  const startIso = range.start.toISOString()
+  const endExclusiveIso = range.endExclusive.toISOString()
   const offset = (query.halaman - 1) * DEFAULT_PAGE_SIZE
   const searchPattern = query.q ? `%${escapeIlikePattern(query.q)}%` : null
 
@@ -285,8 +282,8 @@ reportsApi.get('/details', async (c) => {
         INNER JOIN sales s ON s.id = si.sale_id
         INNER JOIN products p ON p.id = si.product_id
         INNER JOIN product_names pn ON pn.id = p.product_name_id
-        WHERE s.sale_date >= ${range.start}
-          AND s.sale_date < ${range.endExclusive}
+        WHERE s.sale_date >= ${startIso}::timestamptz
+          AND s.sale_date < ${endExclusiveIso}::timestamptz
           ${searchSql}
         GROUP BY p.id, pn.name, p.type, p.content_size, pn.base_unit
         ORDER BY total_base_quantity DESC, total_revenue DESC, pn.name ASC
@@ -299,13 +296,13 @@ reportsApi.get('/details', async (c) => {
         INNER JOIN sales s ON s.id = si.sale_id
         INNER JOIN products p ON p.id = si.product_id
         INNER JOIN product_names pn ON pn.id = p.product_name_id
-        WHERE s.sale_date >= ${range.start}
-          AND s.sale_date < ${range.endExclusive}
+        WHERE s.sale_date >= ${startIso}::timestamptz
+          AND s.sale_date < ${endExclusiveIso}::timestamptz
           ${searchSql}
       `),
     ])
 
-    const rows = rowsResult as unknown as ReadonlyArray<{
+    const rows = extractQueryRows<{
       product_id: string
       product_name: string
       product_type: schema.ProductType
@@ -315,10 +312,8 @@ reportsApi.get('/details', async (c) => {
       total_base_quantity: string | number
       total_revenue: string | number
       transaction_count: string | number
-    }>
-    const countRow = (
-      countResult as unknown as ReadonlyArray<{ total: string | number }>
-    )[0]
+    }>(rowsResult)
+    const countRow = extractQueryRows<{ total: string | number }>(countResult)[0]
 
     return c.json({
       rincian: 'terlaris' as const,
@@ -381,7 +376,7 @@ reportsApi.get('/details', async (c) => {
       `),
     ])
 
-    const rows = rowsResult as unknown as ReadonlyArray<{
+    const rows = extractQueryRows<{
       product_id: string
       product_name: string
       product_type: schema.ProductType
@@ -391,10 +386,8 @@ reportsApi.get('/details', async (c) => {
       total_base_quantity: string | number
       entry_count: string | number
       last_entry_date: string | Date | null
-    }>
-    const countRow = (
-      countResult as unknown as ReadonlyArray<{ total: string | number }>
-    )[0]
+    }>(rowsResult)
+    const countRow = extractQueryRows<{ total: string | number }>(countResult)[0]
 
     return c.json({
       rincian: 'barang_masuk' as const,

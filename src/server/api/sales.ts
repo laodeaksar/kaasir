@@ -13,6 +13,7 @@ import {
   toTenths,
 } from '@/lib/products'
 import { getDb, isDatabaseConfigured } from '@/server/db'
+import { isSchemaOutdatedError, isUndefinedColumnError } from '@/server/db/errors'
 import * as schema from '@/server/db/schema'
 import { createSaleSchema, salesListSearchSchema } from '@/validators/sales'
 import { DEFAULT_PAGE_SIZE } from '@/validators/search'
@@ -66,31 +67,80 @@ salesApi.get('/', async (c) => {
   const db = getDb()
   const offset = (query.halaman - 1) * DEFAULT_PAGE_SIZE
 
-  const [saleRows, totalRows] = await Promise.all([
-    db
-      .select({
-        id: schema.sales.id,
-        saleDate: schema.sales.saleDate,
-        total: schema.sales.total,
-        paidAmount: schema.sales.paidAmount,
-        paymentStatus: schema.sales.paymentStatus,
-        customerId: schema.sales.customerId,
-        customerName: schema.customers.name,
-        createdByName: schema.user.name,
-        createdByUsername: schema.user.username,
-        createdAt: schema.sales.createdAt,
-      })
-      .from(schema.sales)
-      .leftJoin(
-        schema.customers,
-        eq(schema.sales.customerId, schema.customers.id),
-      )
-      .innerJoin(schema.user, eq(schema.sales.createdBy, schema.user.id))
-      .orderBy(desc(schema.sales.saleDate), desc(schema.sales.createdAt))
-      .limit(DEFAULT_PAGE_SIZE)
-      .offset(offset),
-    db.select({ total: count() }).from(schema.sales),
-  ])
+  let saleRows: Array<{
+    id: string
+    saleDate: Date
+    total: number
+    paidAmount: number
+    paymentStatus: schema.SalePaymentStatus
+    customerId: string | null
+    customerName: string | null
+    createdByName: string
+    createdByUsername: string
+    createdAt: Date
+  }>
+  let totalRows: Array<{ total: number }>
+
+  try {
+    ;[saleRows, totalRows] = await Promise.all([
+      db
+        .select({
+          id: schema.sales.id,
+          saleDate: schema.sales.saleDate,
+          total: schema.sales.total,
+          paidAmount: schema.sales.paidAmount,
+          paymentStatus: schema.sales.paymentStatus,
+          customerId: schema.sales.customerId,
+          customerName: schema.customers.name,
+          createdByName: schema.user.name,
+          createdByUsername: schema.user.username,
+          createdAt: schema.sales.createdAt,
+        })
+        .from(schema.sales)
+        .leftJoin(
+          schema.customers,
+          eq(schema.sales.customerId, schema.customers.id),
+        )
+        .innerJoin(schema.user, eq(schema.sales.createdBy, schema.user.id))
+        .orderBy(desc(schema.sales.saleDate), desc(schema.sales.createdAt))
+        .limit(DEFAULT_PAGE_SIZE)
+        .offset(offset),
+      db.select({ total: count() }).from(schema.sales),
+    ])
+  } catch (error) {
+    if (!isUndefinedColumnError(error)) {
+      throw error
+    }
+    const [legacySaleRows, legacyTotalRows] = await Promise.all([
+      db
+        .select({
+          id: schema.sales.id,
+          saleDate: schema.sales.saleDate,
+          total: schema.sales.total,
+          paymentStatus: schema.sales.paymentStatus,
+          customerId: schema.sales.customerId,
+          customerName: schema.customers.name,
+          createdByName: schema.user.name,
+          createdByUsername: schema.user.username,
+          createdAt: schema.sales.createdAt,
+        })
+        .from(schema.sales)
+        .leftJoin(
+          schema.customers,
+          eq(schema.sales.customerId, schema.customers.id),
+        )
+        .innerJoin(schema.user, eq(schema.sales.createdBy, schema.user.id))
+        .orderBy(desc(schema.sales.saleDate), desc(schema.sales.createdAt))
+        .limit(DEFAULT_PAGE_SIZE)
+        .offset(offset),
+      db.select({ total: count() }).from(schema.sales),
+    ])
+    saleRows = legacySaleRows.map((row) => ({
+      ...row,
+      paidAmount: row.paymentStatus === 'lunas' ? row.total : 0,
+    }))
+    totalRows = legacyTotalRows
+  }
 
   const saleIds = saleRows.map((row) => row.id)
   const itemsBySaleId = new Map<
@@ -248,7 +298,8 @@ salesApi.post('/', async (c) => {
   const session = getAuthSession(c)
   const db = getDb()
 
-  const result = await db.transaction(async (tx) => {
+  const executeSaleTransaction = (includePaidAmount: boolean) =>
+    db.transaction(async (tx) => {
     let customerName: string | null = null
     if (requiresCustomer) {
       const [customerRow] = await tx
@@ -454,22 +505,52 @@ salesApi.post('/', async (c) => {
       resolvedPaidAmount = paidAmount
     }
 
-    const [createdSale] = await tx
-      .insert(schema.sales)
-      .values({
-        total,
-        paidAmount: resolvedPaidAmount,
-        paymentStatus,
-        customerId: requiresCustomer ? customerId : null,
-        createdBy: session.user.id,
-      })
-      .returning({
-        id: schema.sales.id,
-        saleDate: schema.sales.saleDate,
-        total: schema.sales.total,
-        paidAmount: schema.sales.paidAmount,
-        paymentStatus: schema.sales.paymentStatus,
-      })
+    let createdSale: {
+      id: string
+      saleDate: Date
+      total: number
+      paidAmount: number
+      paymentStatus: schema.SalePaymentStatus
+    }
+
+    if (includePaidAmount) {
+      const [inserted] = await tx
+        .insert(schema.sales)
+        .values({
+          total,
+          paidAmount: resolvedPaidAmount,
+          paymentStatus,
+          customerId: requiresCustomer ? customerId : null,
+          createdBy: session.user.id,
+        })
+        .returning({
+          id: schema.sales.id,
+          saleDate: schema.sales.saleDate,
+          total: schema.sales.total,
+          paidAmount: schema.sales.paidAmount,
+          paymentStatus: schema.sales.paymentStatus,
+        })
+      createdSale = inserted
+    } else {
+      const [inserted] = await tx
+        .insert(schema.sales)
+        .values({
+          total,
+          paymentStatus,
+          customerId: requiresCustomer ? customerId : null,
+          createdBy: session.user.id,
+        })
+        .returning({
+          id: schema.sales.id,
+          saleDate: schema.sales.saleDate,
+          total: schema.sales.total,
+          paymentStatus: schema.sales.paymentStatus,
+        })
+      createdSale = {
+        ...inserted,
+        paidAmount: inserted.paymentStatus === 'lunas' ? inserted.total : 0,
+      }
+    }
 
     await tx.insert(schema.saleItems).values(
       preparedItems.map((item) => ({
@@ -539,6 +620,27 @@ salesApi.post('/', async (c) => {
       },
     }
   })
+
+  let result: Awaited<ReturnType<typeof executeSaleTransaction>>
+  try {
+    result = await executeSaleTransaction(true)
+  } catch (error) {
+    if (paymentStatus === 'cicil' && isSchemaOutdatedError(error)) {
+      return c.json(
+        {
+          code: 'DB_SCHEMA_OUTDATED',
+          message:
+            'Fitur Bayar Sebagian memerlukan migrasi database terbaru. Pastikan migrasi sudah dijalankan ke database aktif aplikasi ini.',
+        },
+        503,
+      )
+    }
+    if (paymentStatus !== 'cicil' && isUndefinedColumnError(error)) {
+      result = await executeSaleTransaction(false)
+    } else {
+      throw error
+    }
+  }
 
   if (!result.ok) {
     return c.json(

@@ -6,6 +6,11 @@ import {
   getAuth,
 } from '@/server/auth'
 import { isDatabaseConfigured } from '@/server/db'
+import {
+  extractDatabaseError,
+  isDatabaseConnectionError,
+  isSchemaOutdatedError,
+} from '@/server/db/errors'
 import { loginSchema } from '@/validators/auth'
 import {
   getAuthSession,
@@ -359,9 +364,44 @@ apiApp.notFound((c) => {
 })
 
 apiApp.onError((err, c) => {
-  console.error('[API Error]', err.message)
+  const dbErr = extractDatabaseError(err)
+  console.error('[API Error]', {
+    method: c.req.method,
+    path: c.req.path,
+    message: err.message,
+    dbCode: dbErr.code,
+    dbMessage: dbErr.message,
+    dbDetail: dbErr.detail,
+    dbHint: dbErr.hint,
+  })
+
+  if (isSchemaOutdatedError(err)) {
+    return c.json(
+      {
+        code: 'DB_SCHEMA_OUTDATED',
+        message:
+          'Struktur database belum sinkron dengan versi aplikasi terbaru. Pastikan migrasi database sudah dijalankan ke database aktif, lalu muat ulang halaman.',
+      },
+      503,
+    )
+  }
+
+  if (isDatabaseConnectionError(err)) {
+    return c.json(
+      {
+        code: 'DB_CONNECTION_ERROR',
+        message:
+          'Koneksi ke database sedang sibuk atau terputus sementara. Tunggu beberapa detik lalu coba lagi.',
+      },
+      503,
+    )
+  }
+
   return c.json(
-    { message: 'Terjadi gangguan pada server. Silakan coba lagi.' },
+    {
+      code: 'INTERNAL_SERVER_ERROR',
+      message: 'Terjadi gangguan pada server. Silakan coba lagi.',
+    },
     500,
   )
 })

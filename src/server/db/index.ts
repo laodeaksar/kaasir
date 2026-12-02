@@ -14,9 +14,10 @@ export function isDatabaseConfigured(): boolean {
 function createDbClient(connectionString: string) {
   const client = postgres(connectionString, {
     prepare: false,
-    max: 10,
+    max: 5,
     idle_timeout: 20,
-    connect_timeout: 10,
+    connect_timeout: 15,
+    max_lifetime: 60 * 5,
   })
   cachedSql = client
   return drizzle(client, { schema })
