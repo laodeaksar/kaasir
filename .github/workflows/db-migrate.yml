@@ -1,0 +1,51 @@
+name: Migrasi Database Drizzle
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'src/server/db/migrations/**'
+      - 'drizzle.config.ts'
+      - '.github/workflows/db-migrate.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: drizzle-db-migrate
+  cancel-in-progress: false
+
+jobs:
+  migrate:
+    name: Jalankan Migrasi Drizzle
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Ambil kode repositori
+        uses: actions/checkout@v4
+
+      - name: Periksa ketersediaan secret DATABASE_URL
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          if [ -z "$DATABASE_URL" ]; then
+            echo "::error::Secret DATABASE_URL belum diatur di GitHub. Buka Settings -> Secrets and variables -> Actions -> New repository secret, lalu tambahkan DATABASE_URL menggunakan Connection String Session Pooler Supabase (port 5432)."
+            exit 1
+          fi
+
+      - name: Siapkan Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Pasang dependensi
+        run: npm ci
+
+      - name: Jalankan migrasi database Drizzle
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: npm run db:migrate

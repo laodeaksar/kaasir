@@ -105,6 +105,13 @@ npm run db:seed
 ```
 Langkah ini membuat seluruh tabel database, pengaturan awal aplikasi (`Kasiar`), dan akun Admin pertama.
 
+#### Migrasi Otomatis & Manual via GitHub Actions
+Repositori ini dilengkapi workflow **Migrasi Database Drizzle** (`.github/workflows/db-migrate.yml`) yang berjalan otomatis setiap ada perubahan file migrasi di branch `main` dan bisa dipicu secara manual kapan saja dari tab **Actions** GitHub:
+1. Buka repositori GitHub Anda → masuk ke **Settings → Secrets and variables → Actions**.
+2. Klik **New repository secret**, isi nama **`DATABASE_URL`**, lalu masukkan *Connection String* **Session Pooler** Supabase (port `5432`) dengan kata sandi database Anda.
+   > Gunakan **Session Pooler** (port `5432`) untuk GitHub Actions karena runner GitHub menggunakan jaringan IPv4 (sedangkan *Direct Connection* paket gratis Supabase memakai IPv6).
+3. Untuk menjalankan migrasi secara manual, buka tab **Actions → Migrasi Database Drizzle → Run workflow** pada branch `main`.
+
 ### 3. Deploy ke Vercel
 1. Pastikan kode terbaru sudah tersimpan (*push*) di repositori GitHub Anda.
 2. Masuk ke [Vercel](https://vercel.com), klik **Add New → Project**, lalu pilih repositori GitHub proyek ini.
